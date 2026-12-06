@@ -8,3 +8,4 @@ This repository starts with the design. The next milestone is an executable refe
 
 - [Runtime design](docs/design.md) covers identity, effects, scheduling, and the proof boundary.
 - [Implementation handoff](NEXT.md) gives the build order, acceptance trace, and live test.
+- [Project wiki](wiki/index.md) collects design rationale, evidence, and open questions for future sessions.
