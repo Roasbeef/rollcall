@@ -41,6 +41,7 @@ def main (args : List String) : IO Unit := do
   | ["deadline"] => lines (← IO.ofExcept Races.deadline)
   | ["fan-in"] => IO.println s!"completion order {← FanIn.run}"
   | "worker-pool" :: paths => WorkerPool.run paths  -- Keep repeated paths in the input.
+  | ["worker-pool-full"] => WorkerPool.runFull
   | ["pipeline"] => IO.println s!"sum of squares {← Pipeline.run}"
   | ["retry"] => IO.println s!"balance {Retry.run}"
   | ["permit"] => IO.println s!"permit {reprStr Permit.run}"

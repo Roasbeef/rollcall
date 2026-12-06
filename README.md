@@ -70,6 +70,7 @@ Run `lake exe demo watch`. The old address returns `stale`. The new one returns 
 | Command after `lake exe demo` | Question the example answers |
 |---|---|
 | `worker-pool README.md lean-toolchain` | How can four workers inspect files while one collector handles errors, repeated paths, and shutdown? |
+| `worker-pool-full` | What happens when three files compete for two slots? The caller sees the third path refused, waits for space, then retries it. |
 | `pipeline` | How can two worker actors feed one sink? Lean checks the type at each stage and proves swapping the two answers preserves the sum. |
 | `retry` | Can a retried credit change the balance twice? The handler records operation IDs and preserves the whole account on a duplicate. |
 | `permit` | Can a delayed unlock release the same client's newer grant? The release must match both the client and grant number. |
@@ -83,6 +84,8 @@ Each [worked example](Examples/README.md) explains the code beside the declarati
 ## Does each actor get a thread?
 
 One dedicated scheduler thread per runtime runs turns for many actors. A ready actor handles one message and goes to the back of the queue if it has more work. Each turn runs to completion. Roll Call borrows one-for-one restart and monitors from Erlang/OTP. It has no BEAM-style reduction budget or preemption within a handler. A managed service adds a fixed number of dedicated worker threads for external jobs. [Actors, threads, and OTP](book/execution.md) · [Architecture and runtime priorities](docs/architecture.md#where-to-improve-the-runtime)
+
+To bound outstanding adapter work across a service, pass `(admission := .bounded limit onFull)` to `Service.start`. One slot follows each admitted job through the queue, execution, and delivery to its actor's mailbox. Lean proves that a dispatch reserves exactly one slot per published job and that every scheduler history stays within the configured limit. The file scanner uses a limit of four by default. [Worker pool walkthrough](book/worker-pool.md) · [Bounded work admission](docs/architecture.md#bounded-work-admission)
 
 ## Build and verify
 

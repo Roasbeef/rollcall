@@ -6,6 +6,7 @@ Open an example in a Lean editor and start at the first `/-!` block for the prob
 |---|---|---|
 | [Seats.lean](Seats.lean) | How can four clients reserve three seats? Follow the count through one turn, then prove the bound. | `lake exe demo seats` |
 | [WorkerPool.lean](WorkerPool.lean) | How do four workers report successes and failures to a single collector? | `lake exe demo worker-pool README.md lean-toolchain` |
+| [WorkerPool.lean](WorkerPool.lean) | How do two slots handle three files? See the refused path and its result after retry. | `lake exe demo worker-pool-full` |
 | [FanIn.lean](FanIn.lean) | How can the second answer arrive first? Follow a typed reply address there and back. | `lake exe demo fan-in` |
 | [Pipeline.lean](Pipeline.lean) | How can two stages send results to one sink in either order? | `lake exe demo pipeline` |
 | [Retry.lean](Retry.lean) | Why does a late retry leave an account balance unchanged? | `lake exe demo retry` |

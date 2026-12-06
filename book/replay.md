@@ -17,7 +17,7 @@ The library accepts your own action type. Define the initial state, a stable lis
 
 Both `Runtime.start` and `Service.start` take an optional `record` callback. It receives a typed `Frame` on the owner for each scheduler transition. Record into an array for a bounded test. Each frame contains the actual input plus its receipt, including admitted, full or stale sends and the generation that dispatched. Timer firings are recorded as ticketed completions. Pure inspection calls leave the world unchanged and have no frame.
 
-Call `replayFrames` with an empty world carrying the original runtime scope and mailbox capacity. Replay checks each receipt and reconstructs the world and ordered application outputs. The TCP test compares those with the observed final peer and live output log, then alters a receipt and requires rejection at frame zero. User-defined event families can supply their own persistent representation. The peer demo's JSON files encode its protocol-specific exploration choices.
+Call `replayFrames` with an empty world carrying the original runtime scope, mailbox capacity, and `workLimit` (`some n` for bounded admission). A bounded service records `Input.finishJob` for its worker results. Replay can therefore distinguish the worker returning a reservation from a plain completion or timer firing. It reconstructs pool refusals when replaying dispatch. The TCP test compares the replayed state and outputs with the live observations, then alters a receipt and requires rejection at frame zero. The peer demo's JSON files encode its protocol-specific exploration choices.
 
 ## Make a failing history small
 
