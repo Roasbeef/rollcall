@@ -31,15 +31,18 @@ turns such a failure into an error reported by the executable.
 
 def main (args : List String) : IO Unit := do
   match args with
+  -- The arrow runs the IO action and puts the room's final count in the printed string.
   | ["seats"] => IO.println s!"occupied {← Seats.run}/3"
   | ["watch"] => IO.println (← Watch.run)
+  -- Convert a failed simulation check into a command-line error before printing its log.
   | ["reconnect"] => lines (← IO.ofExcept Races.reconnect)
   | ["loopback"] => lines (← Loopback.run)
   | ["backpressure"] => lines (← IO.ofExcept Races.backpressure)
   | ["deadline"] => lines (← IO.ofExcept Races.deadline)
   | ["fan-in"] => IO.println s!"completion order {← FanIn.run}"
-  | "worker-pool" :: paths => WorkerPool.run paths
+  | "worker-pool" :: paths => WorkerPool.run paths  -- Keep repeated paths in the input.
   | ["pipeline"] => IO.println s!"sum of squares {← Pipeline.run}"
   | ["retry"] => IO.println s!"balance {Retry.run}"
   | ["permit"] => IO.println s!"permit {reprStr Permit.run}"
+  -- Pass the original arguments along so replay and explore can parse their own options.
   | _ => TraceCLI.run args

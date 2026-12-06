@@ -27,13 +27,16 @@ now reports `spent`. `demand` turns each prediction into an executable check.
 def backpressure : Except String (List String) := do
   let prefixSteps : List Action := [.spawn, .batch 0 7 40 none, .turn, .batch 0 8 50 none,
     .batch 0 9 60 none, .release 0 0]
+  -- The first turn issued a job. The next two batches occupy both mailbox slots.
   let full ← timeline prefixSteps
   demand (full.log.getLast? == some "release 0/0 RollCall.Delivery.full") "expected full"
   demand (full.sim.jobs.length == 1) "adapter lost result on full"
+  -- One turn frees a slot. Retry the result held for ticket 0/0.
   let retried ← replay full apply [.turn, .release 0 0]
   demand (retried.log.getLast? == some "release 0/0 RollCall.Delivery.admitted") "retry failed"
+  -- Bypass the simulated worker to try delivering an already consumed ticket again.
   let (unchanged, duplicate) := retried.sim.world.complete (r := 0) ⟨⟨0, 0⟩, 0⟩
-    (.validated ⟨0, 7⟩ 40)
+    (.validated ⟨0, 7⟩ 40)  -- Resubmit the first job's attempt and height.
   demand (duplicate == .spent && view unchanged ⟨0, 0⟩ == view retried.sim.world ⟨0, 0⟩)
     "duplicate accepted"
   return retried.log ++ ["retry consumed ticket; duplicate spent"]
@@ -50,9 +53,11 @@ Only its result may advance the cursor to 80.
 def deadline : Except String (List String) := do
   let m ← timeline [.spawn, .batch 0 7 40 (some 5), .turn, .tick 5, .fire 0, .turn,
     .batch 0 7 80 none, .turn, .release 0 0, .turn]
+  -- The old validation has dispatched. The second attempt must still be waiting.
   let some midway := view m.sim.world ⟨0, 0⟩ | throw "peer retired"
   demand (midway.state.commits == 0 && midway.state.pending == some ⟨1, 7⟩)
     "timed-out attempt advanced the retry"
+  -- Serial 1 belonged to the timer, so the second validation uses serial 2.
   let done ← replay m apply [.release 0 2, .turn]
   let some final := view done.sim.world ⟨0, 0⟩ | throw "peer retired"
   demand (final.state.cursor == 80 && final.state.commits == 1) "retry did not commit"
@@ -69,6 +74,7 @@ peer commits its own validation once.
 
 def reconnect : Except String (List String) := do
   let m ← timeline Trace.reconnect
+  -- Inspect generation 1. Dropping both completions would leave its cursor at zero.
   let some b := view m.sim.world ⟨1, 0⟩ | throw "missing replacement"
   demand (b.state.cursor == 80 && b.state.commits == 1 && b.tickets.isEmpty) "positive control failed"
   demand (m.log.count "down 0/0 watcher=41" == 1) "down count"

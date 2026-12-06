@@ -38,7 +38,8 @@ def actors : Program protocol := fun r => Behavior.on (r := r) 1 fun e => do
   | .prime self depth rounds =>
     for _ in [:depth] do Turn.tell self (.work self rounds)
   | .work self rounds =>
-    modify (burn rounds)
+    modify (burn rounds)  -- All these iterations run before the owner can dispatch a heartbeat.
+    -- Keep the load actor ready by queuing the next turn before this one finishes.
     Turn.tell self (.work self rounds)
   | .heartbeat => pure ()
 
@@ -60,6 +61,7 @@ private def measure (label : String) (depth rounds count : Nat) : IO Unit := do
   let started ← IO.Promise.new
   let rt ← Runtime.start actors 128 fun out => do
     match out with
+    -- Stamp the heartbeat on the owner so waking the caller adds no time to this sample.
     | .dispatched _ _ .heartbeat => discard <| pulses.trySend (← IO.monoNanosNow)
     | .dispatched _ _ (.work ..) => started.resolve ()
     | _ => pure ()
@@ -67,6 +69,7 @@ private def measure (label : String) (depth rounds count : Nat) : IO Unit := do
     let some hot ← rt.spawn 0 | throw (IO.userError "load actor")
     let some heartbeat ← rt.spawn 1 | throw (IO.userError "heartbeat actor")
     discard <| rt.send hot (.prime hot depth rounds)
+    -- Start sampling after the first work turn so the benchmark measures a busy runtime.
     discard <| IO.wait started.result?
     let mut samples := #[]
     let begin ← IO.monoNanosNow
@@ -74,9 +77,10 @@ private def measure (label : String) (depth rounds count : Nat) : IO Unit := do
       let before ← IO.monoNanosNow
       unless (← rt.send heartbeat .heartbeat) == .admitted do throw (IO.userError "heartbeat full")
       let some after ← pulses.sync.recv | throw (IO.userError "missing heartbeat")
-      samples := samples.push ((after - before) / 1000)
+      samples := samples.push ((after - before) / 1000)  -- Nanoseconds to microseconds.
     let elapsed := ((← IO.monoNanosNow) - begin) / 1000000
     let sorted := samples.qsort (· < ·)
+    -- Round the percentile rank up, then subtract one for the array's zero-based index.
     let pct := fun (percent : Nat) => sorted[((count * percent + 99) / 100) - 1]!
     IO.println s!"{label}: depth={depth} iterations/turn={rounds} n={count} elapsed={elapsed}ms p50={pct 50}us p99={pct 99}us"
     rt.stop hot
@@ -97,6 +101,7 @@ def run : IO Unit := do
   let parked ← Runtime.start actors 128
   try
     let before ← rss
+    -- Use distinct roles and send no messages. The second memory reading includes idle cells.
     for r in [:2000] do discard <| parked.spawn r
     IO.println s!"2000 parked actors: {before} -> {← rss}"
   finally parked.close

@@ -30,7 +30,7 @@ What happens when a full room receives another reservation? What happens when an
 <!-- source: Examples/Seats.lean#predictions -->
 ```lean
 #guard ((rooms 12).step 2 .reserve).1 == 3
-#guard ((rooms 12).step 3 .reserve).1 == 3
+#guard ((rooms 12).step 3 .reserve).1 == 3  -- A full room stays full.
 #guard ((rooms 12).step 0 .release).1 == 0
 ```
 

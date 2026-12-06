@@ -30,7 +30,7 @@ inductive Work where
   | finished (replyTo : Pid false) (value : Nat)
 
 structure Job where
-  replyTo : Pid false
+  replyTo : Pid false  -- Keep the coordinator's original address with the job.
   value : Nat
 
 /-- The coordinator and worker have different state, mailbox and effect types. -/
@@ -53,11 +53,13 @@ def program : Program protocol
   | false => Behavior.on [] fun e => do
     match e with
     | .start worker =>
+      -- Roll Call supplies the coordinator's PID as self for each outgoing request.
       for value in [2, 3] do Turn.ask worker fun self => .square self value
     | .answer value => modify (· ++ [value])
   | true => Behavior.on () fun e => do
     match e with
     | .square replyTo value => Turn.request ⟨replyTo, value⟩
+    -- The adapter has returned to the worker. Forward its answer to the waiting coordinator.
     | .finished replyTo value => Turn.tell replyTo (.answer value)
 
 -- ANCHOR_END: conversation
@@ -80,12 +82,14 @@ def run : IO (List Nat) := do
     -- There is no constructor for Empty. Lean can close this case with nomatch.
     | false => fun impossible => nomatch impossible
     | true => fun j => do
+      -- Hold the square of 2 until the coordinator has handled the square of 3.
       if j.value == 2 then discard <| IO.wait nine.result?
       return .finished j.replyTo (j.value * j.value)
   let failure (r : Bool) : protocol.Job r → IO.Error → protocol.Event r := match r with
     | false => fun impossible => nomatch impossible
     | true => fun j _ => .finished j.replyTo 0
   let service ← Service.start program adapter failure (workers := 2) (observe := fun o => do
+    -- These signals track replies actually appended to the coordinator's list.
     if let .dispatched false _ (.answer n) := o then
       if n == 9 then nine.resolve () else four.resolve ())
   try
@@ -93,6 +97,7 @@ def run : IO (List Nat) := do
     let some gather ← service.runtime.spawn false | throw (IO.userError "collector already live")
     unless (← service.runtime.send gather (.start worker)) == .admitted do
       throw (IO.userError "collector rejected the start")
+    -- The signal for 4 comes last, so both entries are available to read.
     discard <| IO.wait four.result?
     let some values ← service.runtime.state gather | throw (IO.userError "collector stopped")
     unless values == [9, 4] do throw (IO.userError s!"unexpected completion order {values}")

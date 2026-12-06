@@ -16,11 +16,13 @@ def program : Program protocol
   | false => Behavior.on [] fun e => do
     match e with
     | .start worker =>
+      -- Roll Call supplies the coordinator's PID as self for each outgoing request.
       for value in [2, 3] do Turn.ask worker fun self => .square self value
     | .answer value => modify (· ++ [value])
   | true => Behavior.on () fun e => do
     match e with
     | .square replyTo value => Turn.request ⟨replyTo, value⟩
+    -- The adapter has returned to the worker. Forward its answer to the waiting coordinator.
     | .finished replyTo value => Turn.tell replyTo (.answer value)
 ```
 

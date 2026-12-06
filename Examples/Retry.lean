@@ -12,7 +12,7 @@ namespace Examples.Retry
 open RollCall
 
 structure Credit where
-  id : Nat
+  id : Nat  -- The sender reuses this ID when retrying the same credit.
   points : Nat
 
 structure Account where
@@ -29,7 +29,8 @@ The first accepted payload wins if a caller reuses an ID with a different amount
 -/
 
 def post (s : Account) (c : Credit) : Account :=
-  if c.id ∈ s.applied then s
+  if c.id ∈ s.applied then s  -- Returning s keeps both the balance and the ID list intact.
+  -- Publish the new ID and the new balance together as the next actor state.
   else { applied := c.id :: s.applied, points := s.points + c.points }
 
 abbrev protocol : Protocol Unit := ⟨fun _ => Account, fun _ => Credit, fun _ => Empty⟩
@@ -51,13 +52,15 @@ fact to evaluate the conditional.
 -- ANCHOR: duplicate
 theorem duplicate (s : Account) (c : Credit) (seen : c.id ∈ s.applied) :
     ((ledger ()).step s c).1 = s := by
+  -- Unfold the turn until the goal refers to the same post function we just defined.
   change post s c = s
-  simp [post, seen]
+  simp [post, seen]  -- The membership test succeeds by the hypothesis seen.
 -- ANCHOR_END: duplicate
 
 theorem retains (s : Account) (c : Credit) (id : Nat) (seen : id ∈ s.applied) :
     id ∈ ((ledger ()).step s c).1.applied := by
   change id ∈ (post s c).applied
+  -- Split on whether c is a retry. The earlier ID survives either branch.
   by_cases repeated : c.id ∈ s.applied <;> simp [post, repeated, seen]
 
 theorem fresh (s : Account) (c : Credit) (unseen : c.id ∉ s.applied) :
@@ -75,6 +78,7 @@ account needs a durable record shared with any durable balance update.
 -/
 
 def run : Nat :=
+  -- Put a different credit between the two copies of operation 7 to test a late retry.
   let credits : List Credit := [⟨7, 5⟩, ⟨8, 3⟩, ⟨7, 5⟩]
   let final := credits.foldl (fun s c => ((ledger ()).step s c).1) {}
   final.points

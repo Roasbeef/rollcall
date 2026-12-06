@@ -20,11 +20,12 @@ The handler stores the applied ID and increments the balance in the same turn. T
 ```lean
 theorem duplicate (s : Account) (c : Credit) (seen : c.id ∈ s.applied) :
     ((ledger ()).step s c).1 = s := by
+  -- Unfold the turn until the goal refers to the same post function we just defined.
   change post s c = s
-  simp [post, seen]
+  simp [post, seen]  -- The membership test succeeds by the hypothesis seen.
 ```
 
-The first line after `by` exposes the pure function called by the handler. The second uses `seen` to reduce its membership test. Two companion proofs matter here. `retains` shows that the intervening credit cannot erase an ID. `fresh` shows that a new credit records the ID **and** adds its points. An implementation that ignored all messages would fail the second check.
+Two companion proofs cover what can happen between the original credit and its retry. `retains` shows that an intervening credit cannot erase an ID. `fresh` shows that a new credit records the ID **and** adds its points. An implementation that ignored all messages would fail the second check.
 
 The applied IDs occupy memory for as long as retries must be recognized. This example keeps them for one actor lifetime. For a persistent account, commit the deduplication record and the balance together in durable storage. Otherwise a crash between those writes can still lose or duplicate a credit.
 
@@ -38,6 +39,7 @@ The permit state has two constructors, `free next` and `held client grant`. A st
 ```lean
 theorem old_release (owner current old : Nat) (different : old ≠ current) :
     ((permit ()).step (.held owner current) (.release owner old)).1 = .held owner current := by
+  -- Expose the state transition. The underscore keeps the goal's original right-hand side.
   change next (.held owner current) (.release owner old) = _
   simp [next, different]
 ```

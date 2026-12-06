@@ -27,15 +27,16 @@ The projection `.1` selects the new state from the pair of state and commands.
 
 -- ANCHOR: model
 inductive Event where
-  | reserve | release
+  | reserve | release  -- Each constructor is a complete message for the room.
   deriving Repr
 
 abbrev protocol : Protocol Nat := ⟨fun _ => Nat, fun _ => Event, fun _ => Empty⟩
 
 def rooms : Program protocol := fun r => Behavior.on (r := r) 0 fun event => do
+  -- Both branches update the count for room r in a single turn.
   match event with
   | .reserve => modify fun occupied => min 3 (occupied + 1)
-  | .release => modify fun occupied => occupied - 1
+  | .release => modify fun occupied => occupied - 1  -- On Nat, 0 - 1 is 0.
 -- ANCHOR_END: model
 
 /-!
@@ -46,7 +47,7 @@ with `#eval` and remove the equality to inspect the resulting count.
 
 -- ANCHOR: predictions
 #guard ((rooms 12).step 2 .reserve).1 == 3
-#guard ((rooms 12).step 3 .reserve).1 == 3
+#guard ((rooms 12).step 3 .reserve).1 == 3  -- A full room stays full.
 #guard ((rooms 12).step 0 .release).1 == 0
 -- ANCHOR_END: predictions
 
@@ -66,12 +67,15 @@ state was reached. Supply the initial bound and the one-turn proof to
 -- ANCHOR: invariant
 theorem step_bound (r s : Nat) (e : Event) (h : s ≤ 3) :
     ((rooms r).step s e).1 ≤ 3 := by
+  -- Split the goal by event. Each branch now has a concrete expression for the new count.
   cases e with
   | reserve => exact Nat.min_le_left _ _
+  -- Subtraction gives s - 1 ≤ s. The hypothesis h supplies s ≤ 3.
   | release => exact Nat.le_trans (Nat.sub_le ..) h
 
 theorem never_overbooked (w : World rooms) {r : Nat} (pid : Pid r)
     (c : Cell rooms r) (live : w.inspect pid = some c) : c.state ≤ 3 :=
+  -- Start the proof at occupancy zero, then reuse step_bound for every subsequent turn.
   World.actor_invariant live (by change 0 ≤ 3; decide) (step_bound r)
 -- ANCHOR_END: invariant
 
@@ -89,8 +93,9 @@ def run : IO Nat := do
   let rt ← Runtime.start rooms
   try
     let some room ← rt.spawn 12 | throw (IO.userError "room already open")
-    for _ in [:4] do
+    for _ in [:4] do  -- Send once more than the room can accommodate.
       unless (← rt.send room .reserve) == .admitted do throw (IO.userError "reservation refused")
+    -- A send receipt describes mailbox admission. Read the room to learn its occupancy.
     let some occupied ← rt.state room | throw (IO.userError "room closed")
     return occupied
   finally rt.close

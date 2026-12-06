@@ -28,11 +28,13 @@ private def connect (listener : TCP.Socket.Server) (rt : Runtime peers) (pid : P
     IO (TCP.Socket.Client × AsyncTask Unit) := do
   let client ← TCP.Socket.Client.mk
   (client.connect (← listener.getSockName)).block
+  -- Read from the server end. The caller keeps the client end for sending the test bytes.
   let incoming ← listener.accept.block
   -- A frame is one octet (height). Reading one byte also handles a fragmented TCP stream.
   let pump ← (RollCall.TCP.runConnection rt pid incoming fun socket => do
     let some bytes ← socket.recv? 1 | return none
     let some height := bytes[0]? | return none
+    -- Both connections reuse request 7. runConnection captures the PID for this socket.
     return some (.batch 7 height.toNat)).asTask
   return (client, pump)
 
@@ -50,7 +52,7 @@ def run : IO (List String) := do
   let tickets : Std.CloseableChannel (Ticket (0 : Nat) × Validation) ← Std.CloseableChannel.new
   let log ← IO.mkRef (#[] : Array String)
   let frames ← IO.mkRef (#[] : Array (Frame protocol))
-  let advanced ← IO.Promise.new
+  let advanced ← IO.Promise.new  -- This promise resolves when the validated event has run.
   let rt ← Runtime.start peers 2 (record := fun f => frames.modify (·.push f)) fun out => do
     log.modify (·.push (Peer.observe out))
     match out with
@@ -65,6 +67,7 @@ def run : IO (List String) := do
     check (← rt.monitor a 41) "monitor registration failed"
     let (first, pumpA) ← connect listener rt a
     (first.send ⟨#[40]⟩).block
+    -- Keep A's job in hand across the disconnect so we can choose when it finishes.
     let some (ta, ja) ← tickets.sync.recv | throw (IO.userError "missing first ticket")
     -- Wait for the first pump to finish reporting EOF before looking up the new PID.
     first.shutdown.block
@@ -79,6 +82,7 @@ def run : IO (List String) := do
     check ((← rt.complete ta (.validated ja.attempt ja.height)) == .stale) "old completion admitted"
     check ((← rt.read (view · b)) == before) "replacement changed"
     check ((← rt.complete tb (.validated jb.attempt jb.height)) == .admitted) "valid completion lost"
+    -- Admission put B's reply in its mailbox. Wait for dispatch before inspecting its cursor.
     discard <| IO.wait advanced.result?
     let some final ← rt.read (view · b) | throw (IO.userError "replacement retired")
     check (final.state.cursor == 80 && final.state.commits == 1 && final.tickets.isEmpty)
@@ -89,10 +93,12 @@ def run : IO (List String) := do
     let expected := model.log.filter (fun line => !line.startsWith "release ")
     check (actual == expected) s!"trace mismatch\nmodel {expected}\nlive  {actual}"
     let recording ← frames.get
+    -- Replay with the live scope and capacity so address and admission checks match.
     let initial : World peers := { scope := a.scope, capacity := 2 }
     let (replayed, outputs) ← IO.ofExcept (replayFrames initial recording)
     check (view replayed b == some final && outputs.toList.map Peer.observe == actual)
       "native frame replay did not reconstruct the final state and outputs"
+    -- Change only the first receipt to check that replay detects a disagreement.
     let corrupt := recording.modify 0 fun f => { f with receipt := .admission .full }
     check ((replayFrames initial corrupt) matches .error "frame 0: scheduler receipt differs")
       "recording accepted a false admission receipt"

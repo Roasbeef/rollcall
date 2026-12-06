@@ -8,12 +8,15 @@ Start with the room in [Your first actor](first-actor.md). Its initial occupancy
 ```lean
 theorem step_bound (r s : Nat) (e : Event) (h : s ≤ 3) :
     ((rooms r).step s e).1 ≤ 3 := by
+  -- Split the goal by event. Each branch now has a concrete expression for the new count.
   cases e with
   | reserve => exact Nat.min_le_left _ _
+  -- Subtraction gives s - 1 ≤ s. The hypothesis h supplies s ≤ 3.
   | release => exact Nat.le_trans (Nat.sub_le ..) h
 
 theorem never_overbooked (w : World rooms) {r : Nat} (pid : Pid r)
     (c : Cell rooms r) (live : w.inspect pid = some c) : c.state ≤ 3 :=
+  -- Start the proof at occupancy zero, then reuse step_bound for every subsequent turn.
   World.actor_invariant live (by change 0 ≤ 3; decide) (step_bound r)
 ```
 
