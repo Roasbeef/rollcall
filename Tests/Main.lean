@@ -1,3 +1,5 @@
+import Tests.Axioms
+import Tests.Documentation
 import Examples.FanIn
 import Examples.Loopback
 import Examples.Races
@@ -126,6 +128,7 @@ private def adapterFailure : IO Unit := do
   IO.println "PASS adapter IO error returns a typed event and consumes its ticket"
 
 private def suite : IO Unit := do
+  Tests.Documentation.check
   discard <| IO.ofExcept Races.reconnect
   discard <| IO.ofExcept Races.deadline
   discard <| IO.ofExcept Races.backpressure

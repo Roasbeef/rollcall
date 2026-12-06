@@ -22,7 +22,7 @@ Call `replayFrames` with an empty world carrying the original runtime scope and 
 ## Make a failing history small
 
 ```sh
-python3 scripts/mutations.py
+lake exe mutations
 ```
 
 This builds disposable copies of the scheduler with each deliberate error. One routes a stale ticket through the current name. The other drops it with the correct disposition but erases a ticket in the replacement. For each, Lean rejects the proof. The script then builds a trace runner independently of that rejected proof, shrinks the history while preserving the particular violation, and replays the minimized JSON on the clean executable.

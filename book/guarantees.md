@@ -11,7 +11,7 @@ The Lean kernel checks the pure transitions used by the scheduler. The live owne
 | A full mailbox preserves a live pending ticket and the whole world | `World.complete_full` | The caller retains the external result. Retry requires a future opportunity for admission. |
 | An actor-state invariant holds wherever that actor is live | `World.actor_invariant` | The protocol author proves initialization and preservation by every handler event. `Examples.Seats.never_overbooked` is a complete client proof. |
 | The loopback reconnect follows the reference trace | `lake exe demo loopback` | One barrier-controlled native TCP schedule with two sockets and a held adapter. |
-| The regression suite distinguishes both deliberately incorrect schedulers | `python3 scripts/mutations.py` | Source mutations in temporary checkouts. The script checks proof rejection, trace failure, and clean replay. |
+| The regression suite distinguishes both deliberately incorrect schedulers | `lake exe mutations` | Source mutations in temporary checkouts. The script checks proof rejection, trace failure, and clean replay. |
 | Heartbeat latency under load | `lake exe baseline` | Linux process, offered load and build printed or documented with the measurement. |
 
 ## What the live host supplies
@@ -28,7 +28,7 @@ Immediate ticket consumption applies to local mailbox admission. Exactly-once ex
 lake build
 lake env lean Tests/Axioms.lean
 lake test
-python3 scripts/mutations.py
+lake exe mutations
 ```
 
 Proof statements live in `RollCall/Proofs.lean`. The integration tests exercise runtime scope, monitor shutdown, duplicate completion, bounded admission, a real timer, concurrent producers, held work, and actual loopback sockets. A generated schedule can add evidence for an unanticipated ordering. A universal safety claim belongs in a theorem with its assumptions visible.

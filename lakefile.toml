@@ -20,3 +20,10 @@ root = "Tests.Main"
 [[lean_exe]]
 name = "baseline"
 root = "Examples.Benchmark"
+
+[[lean_lib]]
+name = "Tests"
+
+[[lean_exe]]
+name = "mutations"
+root = "Tests.Mutations"

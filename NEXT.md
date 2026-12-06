@@ -24,6 +24,6 @@ Run that trace in the pure interpreter. Then exercise the same behavior using lo
 
 ## Current status
 
-All five initial milestones have runnable entry points. Build with `lake build`, check the model and live TCP trace with `lake test`, audit theorem dependencies with `lake env lean Tests/Axioms.lean`, check the deliberate regressions with `python3 scripts/mutations.py`, and measure scheduling with `lake exe baseline`.
+All five initial milestones have runnable entry points. Build with `lake build`, check the model and live TCP trace with `lake test`, audit theorem dependencies with `lake env lean Tests/Axioms.lean`, check the deliberate regressions with `lake exe mutations`, and measure scheduling with `lake exe baseline`.
 
 Distributed PIDs, durable mailboxes, additional OTP restart strategies and preemption within a native handler remain separate design questions. A future parallel scheduler also needs a refinement argument for its ordering of live transitions. [Proof boundary](book/guarantees.md)

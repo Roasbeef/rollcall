@@ -29,13 +29,14 @@ Install [Elan](https://lean-lang.org/install/) to let Lake select the pinned com
 ## Verify and measure
 
 ```sh
-python3 scripts/check.py
-python3 scripts/mutations.py
+lake build
+lake test
+lake exe mutations
 lake exe baseline
 mdbook build
 ```
 
-The first command builds, runs the bounded-time native suite, checks the declared theorem dependencies and verifies tutorial excerpts. The mutation run uses temporary copies of the scheduler. The Linux baseline measures parked actors and heartbeat latency under three loads. mdBook 0.5.4 builds a searchable offline edition in `target/book/`. See the [scheduling baseline](docs/baseline.md) for a recorded run and its configuration.
+Lake builds the library and audits theorem dependencies. The native test driver runs the acceptance suite and checks tutorial excerpts. The mutation run uses temporary copies of the scheduler. The Linux baseline measures parked actors and heartbeat latency under three loads. mdBook 0.5.4 builds a searchable offline edition in `target/book/`. See the [scheduling baseline](docs/baseline.md) for a recorded run and its configuration.
 
 ## Use it from another Lake project
 
