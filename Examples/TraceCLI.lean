@@ -32,5 +32,5 @@ def run (args : List String) : IO Unit := do
       | .ok _ => false
     IO.FS.writeFile path (encodeTrace trace ++ "\n")
     IO.println s!"{failure}; witness {trace.length} steps"
-  | _ => throw <| IO.userError "usage: demo seats|reconnect|loopback|backpressure|deadline|fan-in|explore SCHEDULE DATA STEPS FILE|record-reconnect FILE|replay FILE|minimize INPUT OUTPUT"
+  | _ => throw <| IO.userError "usage: demo seats|watch|reconnect|loopback|backpressure|deadline|fan-in|explore SCHEDULE DATA STEPS FILE|record-reconnect FILE|replay FILE|minimize INPUT OUTPUT"
 end Examples.TraceCLI

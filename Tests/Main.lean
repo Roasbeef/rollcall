@@ -1,3 +1,4 @@
+import Examples.Watch
 import Tests.Axioms
 import Tests.Documentation
 import Examples.FanIn
@@ -138,6 +139,7 @@ private def suite : IO Unit := do
   realTimer
   concurrentClients
   runtimeScopes
+  discard <| Watch.run
   adapterFailure
   discard <| FanIn.run
   IO.println "PASS two-worker fan-in with forced reverse completions"
