@@ -7,15 +7,16 @@ Create `Room.lean` beside `lakefile.toml`, add `import RollCall` and `open RollC
 <!-- source: Examples/Seats.lean#model -->
 ```lean
 inductive Event where
-  | reserve | release
+  | reserve | release  -- Each constructor is a complete message for the room.
   deriving Repr
 
 abbrev protocol : Protocol Nat := ⟨fun _ => Nat, fun _ => Event, fun _ => Empty⟩
 
 def rooms : Program protocol := fun r => Behavior.on (r := r) 0 fun event => do
+  -- Both branches update the count for room r in a single turn.
   match event with
   | .reserve => modify fun occupied => min 3 (occupied + 1)
-  | .release => modify fun occupied => occupied - 1
+  | .release => modify fun occupied => occupied - 1  -- On Nat, 0 - 1 is 0.
 ```
 
 The role is a `Nat`, so room 12 and room 13 have separate state. Every room in this program uses `Nat` for its state, `Event` for its mailbox, and `Empty` for external jobs. A handler can call `get`, `set`, or `modify` to construct the next state. The resulting function is pure. Try evaluating the boundary case in your file.
@@ -34,8 +35,9 @@ def run : IO Nat := do
   let rt ← Runtime.start rooms
   try
     let some room ← rt.spawn 12 | throw (IO.userError "room already open")
-    for _ in [:4] do
+    for _ in [:4] do  -- Send once more than the room can accommodate.
       unless (← rt.send room .reserve) == .admitted do throw (IO.userError "reservation refused")
+    -- A send receipt describes mailbox admission. Read the room to learn its occupancy.
     let some occupied ← rt.state room | throw (IO.userError "room closed")
     return occupied
   finally rt.close

@@ -21,7 +21,7 @@ inductive Action where
   | crash (generation : Nat)
   | turn
   | release (generation serial : Nat)
-  | tick (ms : Nat)
+  | tick (ms : Nat)  -- Move the virtual clock. A separate fire action delivers a due timer.
   | fire (index : Nat)
   deriving Lean.ToJson, Lean.FromJson, Repr, Inhabited, DecidableEq
 
@@ -44,6 +44,7 @@ private def requireOk (cond : Bool) (reason : String) : Except String Unit :=
 def apply (m : Model) (action : Action) : Except String Model := do
   let s := m.sim
   let w := s.world
+  -- Rebuild the recorded generation's address in this simulation's scope, zero.
   let pid := fun n => (⟨n, 0⟩ : Pid (0 : Nat))
   match action with
   | .spawn =>
@@ -68,12 +69,14 @@ def apply (m : Model) (action : Action) : Except String Model := do
     return { m with sim.world := next, log := m.log ++ out.map observe }
   | .turn =>
     requireOk (!w.ready.isEmpty) "ready queue is empty"
+    -- Run one ready turn and keep any worker jobs or timers it created.
     let (sim, out) := s.dispatch
     return { sim, log := m.log ++ out.map observe }
   | .release gen seq =>
     -- Find the actual job, including the application attempt that left with it.
     let some j := s.jobs.find? (fun j => j.role == 0 && j.ticket.owner.generation == gen &&
       j.ticket.serial == seq) | throw "ticket is absent"
+    -- Snapshot the actor currently bound to the role before releasing the held job.
     let before := (w.lookup 0).bind (view w)
     let (sim, d) ← s.release (r := 0) ⟨pid gen, seq⟩ (.validated j.job.attempt j.job.height)
     if (w.lookup 0).map Pid.generation != some gen then
@@ -97,7 +100,9 @@ peer handle its own result and advance to 80.
 -/
 
 def reconnect : List Action := [
+  -- A issues serial 0 for height 40. The crash replaces A while that job is still held.
   .spawn, .watch 0 41, .batch 0 7 40 none, .turn, .crash 0,
+  -- B issues its own serial 0 for height 80. Deliver A's result first, then B's.
   .batch 1 7 80 none, .turn, .release 0 0, .release 1 0, .turn]
 
 def timeline (history : List Action) : Except String Model := replay {} apply history
@@ -115,6 +120,7 @@ finishes. The selected actions can be saved even if the generator later changes.
 def choices (dataSeed : Nat) (m : Model) : List Action := Id.run do
   let s := m.sim
   let releases := s.jobs.map fun j => Action.release j.ticket.owner.generation j.ticket.serial
+  -- Jobs can outlive an empty role, so a release is still a legal choice here.
   let some pid := s.world.lookup 0 | return .spawn :: releases
   let g := pid.generation
   let c := s.world.inspect pid
@@ -122,6 +128,7 @@ def choices (dataSeed : Nat) (m : Model) : List Action := Id.run do
   let mut actions := [.stop g, .crash g, .watch g 41, .tick (data % 5 + 1)]
   if c.any (·.size < s.world.capacity) then
     actions := actions ++ [.batch g (data % 2) (data % 1000) (some (data % 8))]
+  -- Listing the same turn twice weights the random choice toward dispatch.
   if !s.world.ready.isEmpty then actions := actions ++ [.turn, .turn]
   actions := actions ++ releases
   for i in [:s.timers.length] do

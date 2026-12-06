@@ -22,8 +22,8 @@ the cursor (the greatest height the peer has accepted).
 -/
 
 structure Attempt where
-  number : Nat
-  request : Nat
+  number : Nat  -- The peer allocates a fresh attempt number for each batch.
+  request : Nat  -- The caller can reuse this request number after a timeout.
   deriving Repr, DecidableEq, Inhabited
 
 structure State where
@@ -69,14 +69,17 @@ def peers : Program protocol := fun r => Behavior.on (r := r) {} fun e => do
   let s ← get
   match e with
   | .batch request height deadline =>
+    -- Copy this attempt into both the worker job and its optional timeout.
     let a := { number := s.nextAttempt, request }
     set { s with pending := some a, nextAttempt := s.nextAttempt + 1 }
     Turn.emit (.request ⟨a, height⟩)
     if let some ms := deadline then Turn.emit (.after ms (.timeout a))
   | .validated a height =>
+    -- A newer batch may have replaced this attempt while its worker was busy.
     if s.pending == some a then
       set { s with cursor := max s.cursor height, commits := s.commits + 1, pending := none }
   | .timeout a =>
+    -- An old timer can also arrive late. Only its own pending attempt may expire.
     if s.pending == some a then set { s with pending := none }
 
 /-!
@@ -96,7 +99,8 @@ structure View where
   deriving Repr, DecidableEq
 
 def view (w : World peers) (pid : Pid (0 : Nat)) : Option View := do
-  let c ← w.inspect pid
+  let c ← w.inspect pid  -- In an Option block, a retired PID makes the whole view return none.
+  -- Sort ticket serials so two snapshots can be compared regardless of hash-set order.
   return ⟨c.state, c.mailbox.toArray.toList, c.pending.toList.mergeSort⟩
 
 def observe : Output protocol → String

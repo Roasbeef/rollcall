@@ -1,6 +1,6 @@
 # Read the runnable examples
 
-Each Lean file alternates short explanations with the declarations they describe. Open one in a Lean editor to inspect the types as you read. Lake compiles the same files you run from the command line. Start in the repository root.
+Open an example in a Lean editor and start at the first `/-!` block for the problem it solves. Inside the code, `--` comments explain individual steps as you follow a message or work through a proof. Lake compiles the same files you run from the command line. Start in the repository root.
 
 | Open this file | Follow this question | Run it |
 |---|---|---|

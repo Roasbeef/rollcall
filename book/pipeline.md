@@ -18,9 +18,11 @@ The split is *fan-out*. The two paths back to one sink form *fan-in*. This arran
 ```lean
 def stages : Program protocol
   | .source => Behavior.on () fun start => do
+    -- Give both lanes the same sink address so their results meet in one mailbox.
     Turn.tell start.left ⟨2, start.sink⟩
     Turn.tell start.right ⟨3, start.sink⟩
   | .worker _ => Behavior.on () fun item =>
+    -- This PID accepts a Nat, so send the square without the routing fields.
     Turn.tell item.sink (item.value * item.value)
   | .sink => Behavior.on 0 fun value =>
     modify fun total => total + value

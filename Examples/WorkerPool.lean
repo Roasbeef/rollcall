@@ -31,7 +31,7 @@ abbrev Results := Array (FilePath × Except String Nat)
 abbrev files : Protocol Unit where
   State _ := Results
   Event _ := Event
-  Job _ := FilePath
+  Job _ := FilePath  -- One job carries one path, even when the batch repeats it.
 -- ANCHOR_END: protocol
 
 /-!
@@ -46,8 +46,10 @@ updates its own array. Only the collector touches that array.
 -- ANCHOR: collector
 def collector : Program files := fun _ => Behavior.on #[] fun
   | .scan paths => do
+    -- Emit all the requests now. The service runs them after the turn commits.
     for path in paths do Turn.request path
   | .finished path result =>
+    -- Append in the order replies reach this collector.
     modify fun results => results.push (path, result)
 -- ANCHOR_END: collector
 
@@ -65,8 +67,9 @@ If the mailbox is full, the service retries delivery with the computed reply.
 def startPool (observe : Output files → BaseIO Unit) : IO (Service collector) :=
   Service.start collector
     (run := fun _ path => do
-      let info ← path.metadata
+      let info ← path.metadata  -- The worker can block here while the collector keeps running.
       return .finished path (.ok info.byteSize.toNat))
+    -- A failed lookup still owes the caller one completion.
     (onError := fun _ path err => .finished path (.error err.toString))
     (workers := 4)
     (observe := observe)
@@ -87,16 +90,18 @@ is free to dispatch the next event.
 def scan (paths : List FilePath) : IO Results := do
   let completions : Std.Channel Unit ← Std.Channel.new
   let pool ← startPool fun out => do
+    -- Signal only after the collector has appended a result. The dots ignore its payload.
     if let .dispatched _ _ (.finished ..) := out then
       discard <| completions.trySend ()
   try
     let some pid ← pool.runtime.spawn () | throw (IO.userError "collector already running")
     unless (← pool.runtime.send pid (.scan paths)) == .admitted do
       throw (IO.userError "batch refused")
+    -- Wait once per submission, including duplicates. An empty batch skips the wait.
     for _ in paths do discard <| completions.sync.recv
     let some results ← pool.runtime.state pid | throw (IO.userError "collector retired")
     return results
-  finally pool.close
+  finally pool.close  -- Join the workers even if the caller exits with an error.
 -- ANCHOR_END: scan
 
 /-!
@@ -110,6 +115,7 @@ try attaching each path's list index to its job and carrying it back in the repl
 
 def run (args : List String) : IO Unit := do
   for (path, result) in ← scan (args.map FilePath.mk) do
+    -- A missing path has its own error entry, so later successes still get printed.
     match result with
     | .ok bytes => IO.println s!"{path}: {bytes} bytes"
     | .error reason => IO.println s!"{path}: {reason}"

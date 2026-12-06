@@ -13,7 +13,7 @@ namespace Examples.Permit
 open RollCall
 
 inductive State where
-  | free (next : Nat)
+  | free (next : Nat)  -- Reserve this grant number for the next successful acquire.
   | held (client grant : Nat)
   deriving Repr, DecidableEq
 
@@ -33,8 +33,9 @@ preserves the state for all other combinations.
 def next : State → Event → State
   | .free n, .acquire client => .held client n
   | .held owner n, .release client grant =>
+    -- A repeated release from the same client can carry an earlier grant number.
     if client = owner ∧ grant = n then .free (n + 1) else .held owner n
-  | s, _ => s
+  | s, _ => s  -- For example, a contender leaves an occupied permit alone.
 
 abbrev protocol : Protocol Unit := ⟨fun _ => State, fun _ => Event, fun _ => Empty⟩
 def permit : Program protocol := fun role => Behavior.on (r := role) (.free 0) fun e =>
@@ -62,6 +63,7 @@ theorem other_client (owner contender grant : Nat) (different : contender ≠ ow
 -- ANCHOR: oldGrant
 theorem old_release (owner current old : Nat) (different : old ≠ current) :
     ((permit ()).step (.held owner current) (.release owner old)).1 = .held owner current := by
+  -- Expose the state transition. The underscore keeps the goal's original right-hand side.
   change next (.held owner current) (.release owner old) = _
   simp [next, different]
 -- ANCHOR_END: oldGrant
@@ -82,6 +84,7 @@ callers and keeps its counter in memory for one actor lifetime.
 
 def run : State :=
   let history : List Event := [.acquire 7, .acquire 8, .release 7 0, .acquire 7, .release 7 0]
+  -- Feed each resulting state into the next turn, including the delayed release at the end.
   history.foldl (fun s e => ((permit ()).step s e).1) (.free 0)
 
 #guard run == .held 7 1

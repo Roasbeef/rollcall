@@ -32,15 +32,16 @@ A room with three seats can receive reservations from several clients. Give the 
 <!-- source: Examples/Seats.lean#model -->
 ```lean
 inductive Event where
-  | reserve | release
+  | reserve | release  -- Each constructor is a complete message for the room.
   deriving Repr
 
 abbrev protocol : Protocol Nat := ⟨fun _ => Nat, fun _ => Event, fun _ => Empty⟩
 
 def rooms : Program protocol := fun r => Behavior.on (r := r) 0 fun event => do
+  -- Both branches update the count for room r in a single turn.
   match event with
   | .reserve => modify fun occupied => min 3 (occupied + 1)
-  | .release => modify fun occupied => occupied - 1
+  | .release => modify fun occupied => occupied - 1  -- On Nat, 0 - 1 is 0.
 ```
 
 Here the role type is `Nat`, so each room number gets its own state. Its mailbox accepts `Event`, and `Empty` means it has no external jobs. In `lake exe demo seats`, four reservation messages enter the mailbox and the room finishes with three occupied seats. To prove the capacity bound for *any* schedule, the author shows that the initial count fits and each event preserves the bound. `World.actor_invariant` carries that proof to every live room. [Complete example and proof](Examples/Seats.lean) · [Your first actor](book/first-actor.md)
@@ -52,10 +53,13 @@ A *watch* lets a caller wait for the retirement of one particular incarnation. T
 <!-- source: Examples/Watch.lean#retire -->
 ```lean
 def watchRestart (rt : Runtime Seats.rooms) (room : Pid (12 : Nat)) : IO (Delivery × Delivery) := do
+  -- Register while this PID is live so retirement can resolve the returned task.
   let some down ← rt.watch room | throw (IO.userError "room already closed")
   let some fresh ← rt.crash room | throw (IO.userError "room had no supervisor")
+  -- The task can already be resolved by the time we wait on it.
   let some notice ← IO.wait down | throw (IO.userError "runtime closed")
   unless notice.pid.generation == room.generation do throw (IO.userError "wrong retirement")
+  -- Send the same event to both generations. The PID is the only difference.
   return (← rt.send room .reserve, ← rt.send fresh .reserve)
 ```
 

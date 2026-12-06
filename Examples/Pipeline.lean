@@ -36,14 +36,16 @@ underscore matches either lane. Both lanes accept the same kind of item.
 abbrev protocol : Protocol Role where
   State | .sink => Nat | _ => Unit
   Event | .source => Start | .worker _ => Item | .sink => Nat
-  Job _ := Empty
+  Job _ := Empty  -- Every stage can finish its work inside an actor turn.
 
 -- ANCHOR: stages
 def stages : Program protocol
   | .source => Behavior.on () fun start => do
+    -- Give both lanes the same sink address so their results meet in one mailbox.
     Turn.tell start.left ⟨2, start.sink⟩
     Turn.tell start.right ⟨3, start.sink⟩
   | .worker _ => Behavior.on () fun item =>
+    -- This PID accepts a Nat, so send the square without the routing fields.
     Turn.tell item.sink (item.value * item.value)
   | .sink => Behavior.on 0 fun value =>
     modify fun total => total + value
@@ -60,10 +62,12 @@ the last answer, the theorem would fail.
 
 def twoAnswers (total a b : Nat) : Nat :=
   let sink := stages .sink
+  -- The inner step handles a. Its first component is the total used to handle b.
   (sink.step (sink.step total a).1 b).1
 
 theorem swap_answers (total a b : Nat) : twoAnswers total a b = twoAnswers total b a := by
   change total + a + b = total + b + a
+  -- Both orders add the same three natural numbers. Lean checks the arithmetic.
   omega
 
 /-!
@@ -83,6 +87,7 @@ def run : IO Nat := do
   let rt ← Runtime.start stages (capacity := 2) (observe := fun out => do
     match out with
     | .dispatched .sink _ _ => discard <| arrivals.trySend (.ok ())
+    -- If an item cannot enter a mailbox, wake the caller with the failed delivery.
     | .sent _ outcome =>
       if outcome != .admitted then
         discard <| arrivals.trySend (.error s!"pipeline delivery {reprStr outcome}")
@@ -94,6 +99,7 @@ def run : IO Nat := do
     let some source ← rt.spawn .source | throw (IO.userError "source already running")
     unless (← rt.send source ⟨left, right, sink⟩) == .admitted do
       throw (IO.userError "pipeline refused input")
+    -- Each successful signal accounts for one sink turn. A failed send exits this wait.
     for _ in [:2] do IO.ofExcept (← arrivals.sync.recv)
     let some total ← rt.state sink | throw (IO.userError "sink retired")
     return total
