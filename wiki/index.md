@@ -1,6 +1,6 @@
 # Roll Call wiki
 
-Roll Call is a proposed OTP-style actor runtime for Lean 4. Its first milestone is a supervised reconnect race with an executable model and a checked isolation theorem. At initialization, both are design targets.
+Roll Call is a local supervised actor runtime for Lean 4.36.0. The reconnect trace now runs in the reference model and over TCP. Start with the [book](../book/index.md) or the [current architecture](../docs/architecture.md).
 
 | Page | Question it answers |
 |---|---|
@@ -10,4 +10,4 @@ Roll Call is a proposed OTP-style actor runtime for Lean 4. Its first milestone 
 | [Source register](../raw/README.md) | Where are the original inputs and pinned revisions? |
 | [Wiki log](log.md) | What has been ingested or revised? |
 
-For implementation, follow the [handoff](../NEXT.md). To maintain these pages, see the [wiki conventions](../AGENTS.md).
+The [handoff](../NEXT.md) retains the original acceptance criteria. To maintain these pages, see the [wiki conventions](../AGENTS.md).

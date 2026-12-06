@@ -1,0 +1,29 @@
+name = "rollcall"
+version = "0.1.0"
+testDriver = "checks"
+defaultTargets = ["RollCall", "demo", "checks"]
+
+[[lean_lib]]
+name = "RollCall"
+
+[[lean_lib]]
+name = "Examples"
+
+[[lean_exe]]
+name = "demo"
+root = "Examples.Main"
+
+[[lean_exe]]
+name = "checks"
+root = "Tests.Main"
+
+[[lean_exe]]
+name = "baseline"
+root = "Examples.Benchmark"
+
+[[lean_lib]]
+name = "Tests"
+
+[[lean_exe]]
+name = "mutations"
+root = "Tests.Mutations"

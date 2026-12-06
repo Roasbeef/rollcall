@@ -3,3 +3,11 @@
 ## [2026-12-06] ingest | Initial runtime design and handoff
 
 Seeded pages on [actor identity](identity.md), [verification](verification.md), and [runtime choices](runtime.md) from the [source register](../raw/README.md). Recorded stale-reply isolation as a proposed theorem and scheduler fairness as an open measurement question. [Index](index.md)
+
+## [2026-12-06] query | Executable scheduler and reconnect proof
+
+Updated [identity](identity.md), [runtime](runtime.md), and [verification](verification.md) with executable evidence. The stale theorem now covers the whole scheduler world, including pending tickets. Added the [book](../book/index.md), [native trace](../Examples/Loopback.lean), and [scheduling baseline](../docs/baseline.md) as entry points.
+
+## [2026-12-06] query | Verification and architecture walkthrough
+
+The [README](../README.md) connects the reconnect trace to the room invariant and a runnable retirement watch. The [architecture](../docs/architecture.md) follows admission, dispatch, ticket completion, and native replay. The [test driver](../Tests/Main.lean) and [mutation runner](../Tests/Mutations.lean) run through Lake.

@@ -1,0 +1,34 @@
+# Guarantees and assumptions
+
+The Lean kernel checks the pure transitions used by the scheduler. The live owner, native compilation, clock, channels, TCP implementation and application adapters form the execution boundary. These layers have different evidence.
+
+| Claim | Evidence | Assumptions and extent |
+|---|---|---|
+| A live generation is below the next allocation | `World.live_lt_next` | The directory carries the allocation bound as a proof field. |
+| A supervised crash installs a fresh PID | `World.crash_rebinds`, `World.restart_fresh` | The supplied PID is registered and its live cell is supervised. |
+| A retired PID's completion preserves the entire scheduler world | `World.stale_complete`, `World.stale_after_restart` | Includes pending tickets, mailbox, registry and ready queue. The environment may consume its held result or record the stale outcome. |
+| An immediate duplicate of an admitted result is spent | `World.complete_once` | Applies with an arbitrary second payload and the post-admission world. |
+| A full mailbox preserves a live pending ticket and the whole world | `World.complete_full` | The caller retains the external result. Retry requires a future opportunity for admission. |
+| An actor-state invariant holds wherever that actor is live | `World.actor_invariant` | The protocol author proves initialization and preservation by every handler event. `Examples.Seats.never_overbooked` is a complete client proof. |
+| The loopback reconnect follows the reference trace | `lake exe demo loopback` | One barrier-controlled native TCP schedule with two sockets and a held adapter. |
+| The regression suite distinguishes both deliberately incorrect schedulers | `lake exe mutations` | Source mutations in temporary checkouts. The script checks proof rejection, trace failure, and clean replay. |
+| Heartbeat latency under load | `lake exe baseline` | Linux process, offered load and build printed or documented with the measurement. |
+
+## What the live host supplies
+
+The owner serializes world updates and submits committed outputs in order. Callers and workers communicate with it through standard-library channels. Typed addresses survive queueing. The IO layer allocates distinct runtime scopes within the process and reads a monotonic clock. These are implementation obligations checked with integration tests. A machine-checked refinement of arbitrary native IO traces remains open.
+
+Only actor mailboxes and the number of adapter workers have configured bounds. The ingress queue, queued jobs, number of outstanding tickets and timer count can grow with producers. A protocol that accepts unbounded work needs its own admission limit. Stops retire the actor's ownership immediately. External operations that already started may finish and have effects in the outside world.
+
+Immediate ticket consumption applies to local mailbox admission. Exactly-once external IO across a crash would require an external protocol such as idempotency keys or a durable outbox. The local runtime has no persistence, distributed addressing, or preemption within a pure handler. Eventual service also depends on finite turns and scheduling opportunities.
+
+## Recheck a claim
+
+```sh
+lake build
+lake env lean Tests/Axioms.lean
+lake test
+lake exe mutations
+```
+
+Proof statements live in `RollCall/Proofs.lean`. The integration tests exercise runtime scope, monitor shutdown, duplicate completion, bounded admission, a real timer, concurrent producers, held work, and actual loopback sockets. A generated schedule can add evidence for an unanticipated ordering. A universal safety claim belongs in a theorem with its assumptions visible.

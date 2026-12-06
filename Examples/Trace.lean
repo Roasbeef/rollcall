@@ -1,0 +1,97 @@
+import Examples.Peer
+
+namespace Examples.Trace
+open RollCall Peer
+
+/-- Each choice records its target and payload. A replay does not invoke a random generator. -/
+inductive Action where
+  | spawn
+  | watch (generation watcher : Nat)
+  | batch (generation request height : Nat) (deadline : Option Nat)
+  | stop (generation : Nat)
+  | crash (generation : Nat)
+  | turn
+  | release (generation serial : Nat)
+  | tick (ms : Nat)
+  | fire (index : Nat)
+  deriving Lean.ToJson, Lean.FromJson, Repr, Inhabited, DecidableEq
+
+structure Model where
+  sim : Simulation peers := { world := { capacity := 2 } }
+  log : List String := []
+
+private def requireOk (cond : Bool) (reason : String) : Except String Unit :=
+  unless cond do throw reason
+
+def apply (m : Model) (action : Action) : Except String Model := do
+  let s := m.sim
+  let w := s.world
+  let pid := fun n => (⟨n, 0⟩ : Pid (0 : Nat))
+  match action with
+  | .spawn =>
+    let (next, added) := w.spawn 0 true
+    requireOk added.isSome "role is occupied"
+    return { m with sim.world := next }
+  | .watch gen watcher =>
+    let (next, ok) := w.monitor (pid gen) watcher
+    requireOk ok "monitor target is retired"
+    return { m with sim.world := next }
+  | .batch gen req height deadline =>
+    let (next, d) := w.send (pid gen) (.batch req height deadline)
+    requireOk (d == .admitted) s!"batch admission {reprStr d}"
+    return { m with sim.world := next }
+  | .stop gen =>
+    requireOk ((w.inspect (pid gen)).isSome) "stop target is retired"
+    let (next, out) := w.stop (pid gen)
+    return { m with sim.world := next, log := m.log ++ out.map observe }
+  | .crash gen =>
+    requireOk ((w.inspect (pid gen)).isSome) "crash target is retired"
+    let (next, out) := w.crash (pid gen)
+    return { m with sim.world := next, log := m.log ++ out.map observe }
+  | .turn =>
+    requireOk (!w.ready.isEmpty) "ready queue is empty"
+    let (sim, out) := s.dispatch
+    return { sim, log := m.log ++ out.map observe }
+  | .release gen seq =>
+    let some j := s.jobs.find? (fun j => j.role == 0 && j.ticket.owner.generation == gen &&
+      j.ticket.serial == seq) | throw "ticket is absent"
+    let before := (w.lookup 0).bind (view w)
+    let (sim, d) ← s.release (r := 0) ⟨pid gen, seq⟩ (.validated j.job.attempt j.job.height)
+    if (w.lookup 0).map Pid.generation != some gen then
+      requireOk (d == .stale) "violation: old completion admitted"
+      requireOk (((sim.world.lookup 0).bind (view sim.world)) == before)
+        "violation: stale cleanup changed replacement"
+    return { sim, log := m.log ++ [s!"release {gen}/{seq} {reprStr d}"] }
+  | .tick ms => return { m with sim := s.advance ms }
+  | .fire index =>
+    let (sim, d) ← s.fire index
+    return { sim, log := m.log ++ [s!"fire {index} {reprStr d}"] }
+
+def reconnect : List Action := [
+  .spawn, .watch 0 41, .batch 0 7 40 none, .turn, .crash 0,
+  .batch 1 7 80 none, .turn, .release 0 0, .release 1 0, .turn]
+
+def timeline (history : List Action) : Except String Model := replay {} apply history
+
+/-- Payload and scheduling seeds are independent. A second restart, saturation, clock steps
+and out-of-order validation are enabled by the state reached along each history. -/
+def choices (dataSeed : Nat) (m : Model) : List Action := Id.run do
+  let s := m.sim
+  let releases := s.jobs.map fun j => Action.release j.ticket.owner.generation j.ticket.serial
+  let some pid := s.world.lookup 0 | return .spawn :: releases
+  let g := pid.generation
+  let c := s.world.inspect pid
+  let data := (randNat (mkStdGen (dataSeed + (c.map (·.nextTicket)).getD 0 + g)) 0 65535).1
+  let mut actions := [.stop g, .crash g, .watch g 41, .tick (data % 5 + 1)]
+  if c.any (·.size < s.world.capacity) then
+    actions := actions ++ [.batch g (data % 2) (data % 1000) (some (data % 8))]
+  if !s.world.ready.isEmpty then actions := actions ++ [.turn, .turn]
+  actions := actions ++ releases
+  for i in [:s.timers.length] do
+    if (s.timers[i]?).any (·.due ≤ s.now) then actions := actions ++ [.fire i]
+  return actions
+
+def sample (scheduleSeed dataSeed fuel : Nat) : Exploration Action :=
+  generate {} (choices dataSeed) apply scheduleSeed fuel
+
+end Examples.Trace
