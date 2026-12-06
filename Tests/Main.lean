@@ -2,6 +2,8 @@ import Examples.Watch
 import Tests.Axioms
 import Tests.Documentation
 import Examples.FanIn
+import Examples.WorkerPool
+import Examples.Pipeline
 import Examples.Loopback
 import Examples.Races
 
@@ -128,6 +130,27 @@ private def adapterFailure : IO Unit := do
   finally service.close
   IO.println "PASS adapter IO error returns a typed event and consumes its ticket"
 
+private def workerPool : IO Unit := IO.FS.withTempDir fun dir => do
+  let first := dir / "first"
+  let second := dir / "second"
+  let missing := dir / "missing"
+  IO.FS.writeFile first "abc"
+  IO.FS.writeFile second "🍐"
+  let paths := [first, missing, second, first, first, first]
+  let results ← WorkerPool.scan paths
+  let mut seen := #[]
+  for (path, result) in results do
+    match result with
+    | .ok bytes =>
+      check ((path == first && bytes == 3) || (path == second && bytes == 4))
+        "worker pool returned the wrong path or byte count"
+    | .error message => check (path == missing && !message.isEmpty) "unexpected worker error"
+    seen := seen.push path.toString
+  check (seen.toList.mergeSort == (paths.map (·.toString)).mergeSort)
+    "worker pool lost or duplicated a result"
+  check (← WorkerPool.scan []).isEmpty "empty batch returned results"
+  IO.println "PASS worker pool, repeated paths, byte sizes, IO error and empty batch"
+
 private def suite : IO Unit := do
   Tests.Documentation.check
   discard <| IO.ofExcept Races.reconnect
@@ -141,6 +164,8 @@ private def suite : IO Unit := do
   runtimeScopes
   discard <| Watch.run
   adapterFailure
+  workerPool
+  check ((← Pipeline.run) == 13) "pipeline lost or duplicated a square"
   discard <| FanIn.run
   IO.println "PASS two-worker fan-in with forced reverse completions"
   let actual ← Loopback.run

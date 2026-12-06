@@ -1,7 +1,25 @@
 import RollCall
 
+/-!
+# Validate a batch while a peer can disconnect
+
+A peer receives a batch at height 40. While a worker checks it, the connection
+may close or the request may time out. Run `lake exe demo reconnect` and
+`lake exe demo deadline` to exercise both races. This module defines the
+handler they share. It can run in memory or behind a real TCP socket.
+-/
+
 namespace Examples.Peer
 open RollCall
+
+/-!
+## Distinguish two uses of request 7
+
+`request` comes from the client, which may reuse it. The peer allocates its
+own attempt number for each batch. `pending : Option Attempt` is either
+`none` or `some a`. Only a result matching that pending attempt can advance
+the cursor (the greatest height the peer has accepted).
+-/
 
 structure Attempt where
   number : Nat
@@ -15,6 +33,15 @@ structure State where
   pending : Option Attempt := none
   deriving Repr, DecidableEq, Inhabited
 
+/-!
+## Send the attempt along on both return paths
+
+A batch can start a validation and arm a timer. Each carries a copy of the
+attempt so its eventual event can name the work it belongs to. A deadline of
+`none` leaves the timer unarmed. All peers use the same message shapes, with
+a natural number identifying each peer role.
+-/
+
 inductive Event where
   | batch (request height : Nat) (deadline : Option Nat := none)
   | validated (attempt : Attempt) (height : Nat)
@@ -27,6 +54,16 @@ structure Validation where
   deriving Repr, Inhabited
 
 abbrev protocol : Protocol Nat := ⟨fun _ => State, fun _ => Event, fun _ => Validation⟩
+
+/-!
+## Commit whichever matching event arrives first
+
+`get` reads the current state inside a pure turn. `set { s with … }` replaces
+the listed fields and preserves the rest. A batch sets `pending` before it
+requests work. A matching validation increments `commits` and clears
+`pending`. A matching timeout clears it too, so a later validation for that
+attempt leaves the cursor alone.
+-/
 
 def peers : Program protocol := fun r => Behavior.on (r := r) {} fun e => do
   let s ← get
@@ -42,7 +79,16 @@ def peers : Program protocol := fun r => Behavior.on (r := r) {} fun e => do
   | .timeout a =>
     if s.pending == some a then set { s with pending := none }
 
-/-- Stable observations used in both the pure and loopback acceptance tests. -/
+/-!
+## Inspect what survived a restart
+
+To check a stale completion, take a snapshot of the replacement before and
+after releasing the old result. Compare its state, queued events and outstanding
+ticket serials. Sort the serials because iteration order in a hash set has no
+meaning here. `observe` also gives the simulator and the TCP demo a common
+vocabulary for comparing the sequence of outputs.
+-/
+
 structure View where
   state : State
   mailbox : List Event

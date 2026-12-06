@@ -1,5 +1,14 @@
 import Examples.Peer
 
+/-!
+# Make a race reproducible
+
+To reproduce a late validation, give the driver control over when the worker
+returns. Run `lake exe demo record-reconnect /tmp/reconnect.json`, then
+`lake exe demo replay /tmp/reconnect.json`. The file records the actions
+below. Replay needs no socket, worker thread or wall clock.
+-/
+
 namespace Examples.Trace
 open RollCall Peer
 
@@ -15,6 +24,15 @@ inductive Action where
   | tick (ms : Nat)
   | fire (index : Nat)
   deriving Lean.ToJson, Lean.FromJson, Repr, Inhabited, DecidableEq
+
+/-!
+## Give each action a starting point
+
+The simulator starts with an empty world and room for two events per mailbox.
+The model also keeps the observations a reader will see on replay.
+`apply` takes that model and one action. Its result, `Except String Model`,
+either explains why the action failed or contains the next model.
+-/
 
 structure Model where
   sim : Simulation peers := { world := { capacity := 2 } }
@@ -53,11 +71,13 @@ def apply (m : Model) (action : Action) : Except String Model := do
     let (sim, out) := s.dispatch
     return { sim, log := m.log ++ out.map observe }
   | .release gen seq =>
+    -- Find the actual job, including the application attempt that left with it.
     let some j := s.jobs.find? (fun j => j.role == 0 && j.ticket.owner.generation == gen &&
       j.ticket.serial == seq) | throw "ticket is absent"
     let before := (w.lookup 0).bind (view w)
     let (sim, d) ← s.release (r := 0) ⟨pid gen, seq⟩ (.validated j.job.attempt j.job.height)
     if (w.lookup 0).map Pid.generation != some gen then
+      -- A stale receipt is only half the check. The live peer must keep its own ticket.
       requireOk (d == .stale) "violation: old completion admitted"
       requireOk (((sim.world.lookup 0).bind (view sim.world)) == before)
         "violation: stale cleanup changed replacement"
@@ -67,14 +87,31 @@ def apply (m : Model) (action : Action) : Except String Model := do
     let (sim, d) ← s.fire index
     return { sim, log := m.log ++ [s!"fire {index} {reprStr d}"] }
 
+/-!
+## Read the ten actions as a timeline
+
+Generation 0 and its replacement both use request 7 and ticket serial 0.
+A `.turn` takes one ready token and can run one handler. A `.release` tries
+to put a result in its owner's mailbox. The final turn is what lets the new
+peer handle its own result and advance to 80.
+-/
+
 def reconnect : List Action := [
   .spawn, .watch 0 41, .batch 0 7 40 none, .turn, .crash 0,
   .batch 1 7 80 none, .turn, .release 0 0, .release 1 0, .turn]
 
 def timeline (history : List Action) : Except String Model := replay {} apply history
 
-/-- Payload and scheduling seeds are independent. A second restart, saturation, clock steps
-and out-of-order validation are enabled by the state reached along each history. -/
+/-!
+## Generate another ordering
+
+Build the list of actions enabled *now*. A free role can spawn. An occupied
+one can crash. A held job stays eligible for release even after a crash.
+The data seed supplies values for batch contents. A separate scheduling seed
+selects from the list. `fuel` caps the number of actions so every exploration
+finishes. The selected actions can be saved even if the generator later changes.
+-/
+
 def choices (dataSeed : Nat) (m : Model) : List Action := Id.run do
   let s := m.sim
   let releases := s.jobs.map fun j => Action.release j.ticket.owner.generation j.ticket.serial

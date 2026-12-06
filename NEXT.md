@@ -27,3 +27,5 @@ Run that trace in the pure interpreter. Then exercise the same behavior using lo
 All five initial milestones have runnable entry points. Build with `lake build`, check the model and live TCP trace with `lake test`, audit theorem dependencies with `lake env lean Tests/Axioms.lean`, check the deliberate regressions with `lake exe mutations`, and measure scheduling with `lake exe baseline`.
 
 Distributed PIDs, durable mailboxes, additional OTP restart strategies and preemption within a native handler remain separate design questions. A future parallel scheduler also needs a refinement argument for its ordering of live transitions. [Proof boundary](book/guarantees.md)
+
+For the next runtime iteration, start with the [three proposed improvements and their acceptance checks](docs/architecture.md#where-to-improve-the-runtime). The [file pool](Examples/WorkerPool.lean) exposes queued work under load, the [heartbeat benchmark](Examples/Benchmark.lean) exposes long turns, and the [reconnect trace](Examples/Trace.lean) supplies a regression case for parallel dispatch.

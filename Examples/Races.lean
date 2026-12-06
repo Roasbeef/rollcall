@@ -1,11 +1,29 @@
 import Examples.Trace
+
+/-!
+# Test three ways a completion can arrive late
+
+Run `lake exe demo backpressure`, `lake exe demo deadline`, and
+`lake exe demo reconnect`. Each run controls a different reason for delay.
+`timeline` starts from an empty simulator. `replay` can continue from the
+world returned by an earlier step, so we can inspect the race partway through.
+-/
+
 namespace Examples.Races
 open RollCall Peer Trace
 
 private def demand (ok : Bool) (msg : String) : Except String Unit :=
   unless ok do throw msg
 
-/-- Fill B's mailbox before releasing its validation. Drain one place and retry the same ticket. -/
+/-!
+## The worker has a result and the mailbox is full
+
+Dispatch the first batch to create a job, then fill both mailbox slots with
+more batches. Releasing the result must report `full` and leave the job held.
+Free one slot with a turn and retry the same ticket. A third delivery attempt
+now reports `spent`. `demand` turns each prediction into an executable check.
+-/
+
 def backpressure : Except String (List String) := do
   let prefixSteps : List Action := [.spawn, .batch 0 7 40 none, .turn, .batch 0 8 50 none,
     .batch 0 9 60 none, .release 0 0]
@@ -20,7 +38,15 @@ def backpressure : Except String (List String) := do
     "duplicate accepted"
   return retried.log ++ ["retry consumed ticket; duplicate spent"]
 
-/-- An old validation arrives after a timeout and reuse of request 7 in the same incarnation. -/
+/-!
+## The timeout wins but the peer stays alive
+
+Advance the virtual clock by five milliseconds, fire the timer, then dispatch
+its event. The retry reuses request 7 with a fresh attempt. The first job
+had serial 0 and its timer had serial 1, so the retry's job has serial 2.
+Only its result may advance the cursor to 80.
+-/
+
 def deadline : Except String (List String) := do
   let m ← timeline [.spawn, .batch 0 7 40 (some 5), .turn, .tick 5, .fire 0, .turn,
     .batch 0 7 80 none, .turn, .release 0 0, .turn]
@@ -31,6 +57,15 @@ def deadline : Except String (List String) := do
   let some final := view done.sim.world ⟨0, 0⟩ | throw "peer retired"
   demand (final.state.cursor == 80 && final.state.commits == 1) "retry did not commit"
   return done.log
+
+/-!
+## The peer itself is replaced
+
+Here the old result belongs to a retired generation. The scheduler checks
+that address before the replacement's handler can run. Look for two pieces
+of evidence in the log and final view. The old watch fires once, and the new
+peer commits its own validation once.
+-/
 
 def reconnect : Except String (List String) := do
   let m ← timeline Trace.reconnect

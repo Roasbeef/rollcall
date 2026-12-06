@@ -1,7 +1,29 @@
 import RollCall
 
+/-!
+# Let a room own its last seat
+
+Run `lake exe demo seats` and predict what four reservations will do in a
+three-seat room. Then follow the count through the handler, the proof, and
+the live mailbox below.
+-/
+
 namespace Examples.Seats
 open RollCall
+
+/-!
+## Write the rule once
+
+`inductive` introduces a type by listing its possible values. Here the two
+events carry no data. In the protocol triple `⟨…⟩`, the fields give the
+state, event and job types for each room number. `fun _ => Nat` means every
+room keeps a natural number. `Empty` has no values, so a room cannot issue a job.
+
+`Behavior.on` takes the initial count and a function of the incoming event.
+`modify` applies a function to the current count. Try evaluating
+`((rooms 12).step 3 .reserve).1` with `#eval` below the definition.
+The projection `.1` selects the new state from the pair of state and commands.
+-/
 
 -- ANCHOR: model
 inductive Event where
@@ -16,6 +38,31 @@ def rooms : Program protocol := fun r => Behavior.on (r := r) 0 fun event => do
   | .release => modify fun occupied => occupied - 1
 -- ANCHOR_END: model
 
+/-!
+Lean can check a few predictions before we start a runtime. Each `#guard`
+below must hold for this file to compile. In the editor, replace `#guard`
+with `#eval` and remove the equality to inspect the resulting count.
+-/
+
+-- ANCHOR: predictions
+#guard ((rooms 12).step 2 .reserve).1 == 3
+#guard ((rooms 12).step 3 .reserve).1 == 3
+#guard ((rooms 12).step 0 .release).1 == 0
+-- ANCHOR_END: predictions
+
+/-!
+## Explain why the fourth reservation is safe
+
+Read `h : s ≤ 3` as a fact we may assume about the old state. The goal after
+the colon says the new state also fits. `cases e` asks Lean for one goal per
+event. For a reservation, `min` is at most its first argument. For a release,
+subtraction on `Nat` can only lower the count and stops at zero.
+
+The second theorem starts with a live PID. Its cell carries evidence of how the
+state was reached. Supply the initial bound and the one-turn proof to
+`World.actor_invariant` to cover every sequence of turns for that room.
+-/
+
 -- ANCHOR: invariant
 theorem step_bound (r s : Nat) (e : Event) (h : s ≤ 3) :
     ((rooms r).step s e).1 ≤ 3 := by
@@ -27,6 +74,15 @@ theorem never_overbooked (w : World rooms) {r : Nat} (pid : Pid r)
     (c : Cell rooms r) (live : w.inspect pid = some c) : c.state ≤ 3 :=
   World.actor_invariant live (by change 0 ≤ 3; decide) (step_bound r)
 -- ANCHOR_END: invariant
+
+/-!
+## Run the same rule in a mailbox
+
+`←` runs an action inside `do` and binds the result. Spawning returns an
+`Option`. The `let some room ← … | throw …` line unwraps the new address or
+exits if room 12 was already open. Each of the four sends must be admitted.
+The handler caps the count, so the demo prints `occupied 3/3`.
+-/
 
 -- ANCHOR: run
 def run : IO Nat := do

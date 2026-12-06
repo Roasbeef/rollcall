@@ -24,7 +24,9 @@ The role is a `Nat`, so room 12 and room 13 have separate state. Every room in t
 #eval ((rooms 12).step 3 .reserve).1
 ```
 
-Run `lake env lean Room.lean`. Lean prints `3`. Now start a scheduler and send the same kind of events through a real mailbox.
+Run `lake env lean Room.lean`. Lean prints `3`. Now trace two requests for the last seat. When room 12 holds two, the first reservation takes the count to three. The next handler starts from three because the runtime committed the first turn before starting the second. Changing the order may change which client got there first, but either order yields three.
+
+The counter records occupancy, so it cannot identify which client reserved a seat. If the caller needs a reservation confirmation, add a reply address to the event and send a distinct accepted or refused reply from the handler. The admission result alone cannot answer that business question. First, send the original events through a real mailbox.
 
 <!-- source: Examples/Seats.lean#run -->
 ```lean

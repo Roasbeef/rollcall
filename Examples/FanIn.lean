@@ -1,7 +1,25 @@
 import RollCall
 
+/-!
+# Gather replies that finish out of order
+
+Run `lake exe demo fan-in`. The coordinator sends 2 then 3 to be squared,
+yet always prints `completion order [9, 4]`. Follow the reply address through
+the protocol, then look for what makes that order repeatable.
+-/
+
 namespace Examples.FanIn
 open RollCall
+
+/-!
+## Give each side its own mailbox
+
+We use `Bool` for two roles. A coordinator (`false`) receives `Gather`
+messages. A worker actor (`true`) receives `Work` messages. A `Pid false`
+inside a job tells the worker where to send an answer. The protocol's three
+fields match on the role to select a type. For example, only the worker can
+describe an external job because the coordinator's job type is `Empty`.
+-/
 
 inductive Gather where
   | start (worker : Pid true)
@@ -21,6 +39,15 @@ abbrev protocol : Protocol Bool where
   Event | false => Gather | true => Work
   Job | false => Empty | true => Job
 
+/-!
+## Follow the number 3
+
+`Turn.ask` gives the message builder the coordinator's current PID as `self`.
+The worker receives `.square self 3` and requests a job. When its adapter
+returns `.finished`, the worker sends `.answer 9` to that captured PID.
+`modify (· ++ [value])` appends to the list. The dot stands for the current list.
+-/
+
 -- ANCHOR: conversation
 def program : Program protocol
   | false => Behavior.on [] fun e => do
@@ -35,11 +62,22 @@ def program : Program protocol
 
 -- ANCHOR_END: conversation
 
-/-- Hold the first worker until the second answer has actually dispatched. -/
+/-!
+## Arrange a reproducible race
+
+The worker actor handles one message at a time. Two *adapter workers* can run
+its jobs concurrently. An `IO.Promise` lets one participant signal another.
+The job for 2 waits until the coordinator has handled 9. The caller then waits
+until it has handled 4 before reading the list. These waits tie the ordering
+to actual events on any machine. With just one adapter worker the first job
+would occupy the only worker while waiting for the second.
+-/
+
 def run : IO (List Nat) := do
   let nine ← IO.Promise.new
   let four ← IO.Promise.new
   let adapter (r : Bool) : protocol.Job r → IO (protocol.Event r) := match r with
+    -- There is no constructor for Empty. Lean can close this case with nomatch.
     | false => fun impossible => nomatch impossible
     | true => fun j => do
       if j.value == 2 then discard <| IO.wait nine.result?
@@ -60,6 +98,7 @@ def run : IO (List Nat) := do
     unless values == [9, 4] do throw (IO.userError s!"unexpected completion order {values}")
     return values
   finally
+    -- Also release a blocked adapter if setup failed before 9 could be delivered.
     nine.resolve ()
     service.close
 end Examples.FanIn

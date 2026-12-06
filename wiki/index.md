@@ -6,7 +6,7 @@ Roll Call is a local supervised actor runtime for Lean 4.36.0. The reconnect tra
 |---|---|
 | [Actor identity and supervision](identity.md) | Which peer owns a reply after a restart? |
 | [Effects, replay, and proofs](verification.md) | What can one prove about a pure turn, and what must be tested in a live process? |
-| [Runtime choices and Lanes](runtime.md) | Why build a separate runtime, and what would justify deeper scheduler work? |
+| [Runtime choices and Lanes](runtime.md) | Which OTP features carry over, which threads run actors, and what would justify deeper scheduler work? |
 | [Source register](../raw/README.md) | Where are the original inputs and pinned revisions? |
 | [Wiki log](log.md) | What has been ingested or revised? |
 

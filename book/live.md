@@ -21,7 +21,7 @@ The barriers establish the order. The test suite has an outer deadline to turn a
 
 Use `Runtime.start` when your host already manages IO or needs to hold tickets, as this demo does. Its observer receives committed `Output.job` values in submission order. Enqueue each job on the host's executor and return promptly. Calling the same runtime synchronously inside that observer would wait on the scheduler that is executing the observer.
 
-Use `Service.start` for a blocking validation function. Supply the job runner and a pure function mapping an IO exception to a typed failure event. A fixed worker pool completes tickets through the scheduler. It computes a result once and retains it across mailbox pressure. `Examples/FanIn.lean` shows the complete setup.
+Use `Service.start` for a blocking validation function. Supply the job runner and a pure function mapping an IO exception to a typed failure event. A fixed worker pool completes tickets through the scheduler. It computes a result once and retains it across mailbox pressure. The [file-scanning worker pool](worker-pool.md) shows the complete setup, including the caller that waits for the final dispatch.
 
 Use `try … finally` to close the runtime or service. Close rejects new calls, joins the owner, and resolves outstanding watch tasks. Future timers and queued actor messages may be abandoned. Supervision handles an explicit crash or a reported transport failure. A fatal process failure ends the local runtime. Service shutdown also joins the workers. A blocking adapter has to return for that join to finish. Use a protocol acknowledgment before shutdown when completed application work matters to the caller.
 

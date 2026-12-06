@@ -11,3 +11,7 @@ Updated [identity](identity.md), [runtime](runtime.md), and [verification](verif
 ## [2026-12-06] query | Verification and architecture walkthrough
 
 The [README](../README.md) connects the reconnect trace to the room invariant and a runnable retirement watch. The [architecture](../docs/architecture.md) follows admission, dispatch, ticket completion, and native replay. The [test driver](../Tests/Main.lean) and [mutation runner](../Tests/Mutations.lean) run through Lake.
+
+## [2026-12-06] query | OTP, workers, and scheduling
+
+Documented the single owner, message-sized turns, dedicated adapter workers, and supervision scope in [runtime choices](runtime.md). The [worked examples](../Examples/README.md) and [runtime proposals](../docs/architecture.md#where-to-improve-the-runtime) connect those choices to observable workloads and proof obligations.
