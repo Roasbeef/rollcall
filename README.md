@@ -65,12 +65,20 @@ Run `lake exe demo watch`. The old address returns `stale`. The new one returns 
 
 | Command after `lake exe demo` | Question the example answers |
 |---|---|
+| `worker-pool README.md lean-toolchain` | How can four workers inspect files while one collector handles errors, repeated paths, and shutdown? |
+| `pipeline` | How can two worker actors feed one sink? Lean checks the type at each stage and proves swapping the two answers preserves the sum. |
+| `retry` | Can a retried credit change the balance twice? The handler records operation IDs and preserves the whole account on a duplicate. |
+| `permit` | Can a delayed unlock release the same client's newer grant? The release must match both the client and grant number. |
 | `fan-in` | What if the second job finishes first? Two workers return 9 then 4 to a coordinator with a different mailbox type. |
 | `deadline` | What if a request times out but the actor stays alive? The old result can still enter its mailbox. An application attempt number keeps it from completing the retry. |
 | `backpressure` | Who owns a result when its destination is full? The worker can retry the same ticket. Successful admission consumes it, and an immediate duplicate reports `spent`. |
 | `explore 42 7 64 /tmp/rc.json` followed by `replay /tmp/rc.json` | Can another run reproduce the ordering? Replay reads the recorded inputs, including the target generations, independently of how the generator now selects them. |
 
-The [book](book/SUMMARY.md) builds from these examples to native TCP and application proofs. The [API reference](book/api.md) covers admission, timers, watches, supervision, and shutdown.
+Each [worked example](Examples/README.md) explains the code beside the declarations that Lake compiles. If you're learning Lean, start by [evaluating a single turn](book/read-lean.md). The [book](book/SUMMARY.md) goes from that first expression to native TCP and application proofs.
+
+## Does each actor get a thread?
+
+One dedicated scheduler thread per runtime runs turns for many actors. A ready actor handles one message and goes to the back of the queue if it has more work. Each turn runs to completion. Roll Call borrows one-for-one restart and monitors from Erlang/OTP. It has no BEAM-style reduction budget or preemption within a handler. A managed service adds a fixed number of dedicated worker threads for external jobs. [Actors, threads, and OTP](book/execution.md) · [Architecture and runtime priorities](docs/architecture.md#where-to-improve-the-runtime)
 
 ## Build and verify
 

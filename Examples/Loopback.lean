@@ -1,10 +1,28 @@
 import Examples.Trace
 
+/-!
+# Drive the reconnect through two real sockets
+
+Run `lake exe demo loopback`. The first client sends height 40 and disconnects.
+Its replacement sends height 80. We hold both validations until the replacement
+is live, then compare what happened with the simulator. Each wait below names
+the event that lets the caller take its next step.
+-/
+
 namespace Examples.Loopback
 open RollCall Peer Std.Async
 
 private def check (ok : Bool) (reason : String) : IO Unit :=
   unless ok do throw (IO.userError reason)
+
+/-!
+## Bind the connection to one PID
+
+Connect the client, accept the server end, and start a task to read that end.
+Each byte encodes a whole height. `recv? 1` returns `none` at end of stream.
+The pump reports the disconnect for the PID captured here. Returning both the
+client and the pump task lets the caller write a byte and later wait for retirement.
+-/
 
 private def connect (listener : TCP.Socket.Server) (rt : Runtime peers) (pid : Pid (0 : Nat)) :
     IO (TCP.Socket.Client × AsyncTask Unit) := do
@@ -18,7 +36,16 @@ private def connect (listener : TCP.Socket.Server) (rt : Runtime peers) (pid : P
     return some (.batch 7 height.toNat)).asTask
   return (client, pump)
 
-/-- Exercise EOF supervision, cross-incarnation ticket reuse and ordered observations on loopback. -/
+/-!
+## Hold the workers at known points
+
+The observer saves each job and ticket on a channel. Receiving a ticket
+establishes that its actor already issued the job. A separate promise signals
+that the replacement *handled* its result. The two logs serve different
+checks below. `log` holds application observations and `frames` holds the
+scheduler inputs and receipts needed to reconstruct the world.
+-/
+
 def run : IO (List String) := do
   let tickets : Std.CloseableChannel (Ticket (0 : Nat) × Validation) ← Std.CloseableChannel.new
   let log ← IO.mkRef (#[] : Array String)
@@ -39,6 +66,7 @@ def run : IO (List String) := do
     let (first, pumpA) ← connect listener rt a
     (first.send ⟨#[40]⟩).block
     let some (ta, ja) ← tickets.sync.recv | throw (IO.userError "missing first ticket")
+    -- Wait for the first pump to finish reporting EOF before looking up the new PID.
     first.shutdown.block
     pumpA.block
     let some b ← rt.read (·.lookup 0) | throw (IO.userError "missing replacement")
@@ -46,6 +74,7 @@ def run : IO (List String) := do
     let (second, pumpB) ← connect listener rt b
     (second.send ⟨#[80]⟩).block
     let some (tb, jb) ← tickets.sync.recv | throw (IO.userError "missing second ticket")
+    -- B now owns a ticket with the same serial as A. Release A first, then B.
     let before ← rt.read (view · b)
     check ((← rt.complete ta (.validated ja.attempt ja.height)) == .stale) "old completion admitted"
     check ((← rt.read (view · b)) == before) "replacement changed"
@@ -55,6 +84,7 @@ def run : IO (List String) := do
     check (final.state.cursor == 80 && final.state.commits == 1 && final.tickets.isEmpty)
       "valid completion did not advance exactly once"
     let actual := (← log.get).toList
+    -- The pure driver's release lines describe calls. Compare the shared outputs here.
     let model ← IO.ofExcept (Trace.timeline Trace.reconnect)
     let expected := model.log.filter (fun line => !line.startsWith "release ")
     check (actual == expected) s!"trace mismatch\nmodel {expected}\nlive  {actual}"

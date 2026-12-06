@@ -42,6 +42,14 @@ flowchart TB
 | `Service` | Worker tasks and their job queue | Workers return a ticket and a typed event through `Runtime.complete`. |
 | `Simulation` | Its world, held external jobs, virtual clock, and timers | The driver chooses when to release a result or fire a due timer. |
 
+## Which Erlang/OTP features carry over?
+
+Roll Call adopts actor-local state, asynchronous messages addressed to a process ID, one-for-one restart, and one-shot retirement monitors. The directory binds a role to its current incarnation. Mailboxes use bounded first-in, first-out admission. The supervised flag on each cell implements one restart policy. Supervisor trees, restart-intensity limits, linked exits, selective receive, and distributed processes are outside the present API. [Actor operations](../RollCall/World.lean) · [Supervision example](../Examples/Watch.lean)
+
+**Scheduling is cooperative at message boundaries.** Many actors share one dedicated Lean thread per runtime. `World.dispatch` takes one event and computes its handler to completion. BEAM-style reductions, mid-handler suspension, and an M:N pool for actor turns would require different execution machinery. The OS can preempt the owner thread, but only that owner can dispatch another actor in its runtime. [Dispatch](../RollCall/World.lean) · [Owner loop](../RollCall/Runtime.lean)
+
+A four-worker `Service` has one owner and four dedicated adapter workers. Four blocking jobs can overlap while actors continue to process messages on the owner. Those five threads describe the service itself. The host application and Lean IO facilities can have threads of their own. [File pool](../Examples/WorkerPool.lean) · [Worked scheduler trace](../book/execution.md)
+
 ## Startup and supervision
 
 `Service.start` wraps `Runtime.start` when the application wants Roll Call to manage blocking workers. A host with its own executor can call `Runtime.start` directly and route the job outputs itself.
@@ -130,6 +138,14 @@ The simulation driver can also choose a new history. Its environment tracks exte
 Each pass through `Runtime.loop` gives one queued request, one due timer, and one ready token an opportunity, in that order. Idle actors occupy no worker. A long pure handler can still delay everyone sharing the owner until that turn returns. The mailbox bound applies per actor. Ingress, the job queue, outstanding tickets, and timers can grow with the offered load. [Owner loop](../RollCall/Runtime.lean) · [Scheduling measurements](baseline.md)
 
 `Runtime.close` closes ingress and joins the owner. Accepted caller requests drain during normal shutdown. Future alarms and queued actor messages can be abandoned. Outstanding watches resolve with `none`. `Service.close` then closes the job channel and joins its workers, so a blocking adapter can delay shutdown until its IO returns. [Shutdown implementation](../RollCall/Runtime.lean)
+
+## Where to improve the runtime
+
+The following are proposed changes. Each has a workload that would expose the problem and a check that would catch an incorrect implementation.
+
+1. **Bound outstanding adapter work.** In the file pool a single batch can emit one job per path before any worker finishes. Four workers bound active IO, while the queue and the actor's pending tickets can grow with the entire batch. Start with a credit window in the submitting protocol. For a service-wide limit, model the outcome of a request made with no credit. Blocking the owner waiting for credit could also block the completion that would return it. Check the invariant on admitted outstanding jobs, and drive a saturated pool through retry, retirement, and close. Measure queue depth and memory alongside throughput. [Service](../RollCall/Runtime.lean) · [File pool](../Examples/WorkerPool.lean)
+2. **Make long turns visible and give handlers a way to split work.** Record turn duration and time spent waiting in the ready queue on the live host. Keep timing out of pure state. The heartbeat benchmark already compares 640,000 iterations in one turn to 10,000 per turn. A continuation expressed as a message would expose an explicit scheduling point. Check that finishing all chunks produces the same result, explain which intermediate states become visible, and test retirement between chunks. [Benchmark](../Examples/Benchmark.lean) · [Recorded measurements](baseline.md)
+3. **Specify what a parallel owner must preserve before adding threads.** A prototype could shard independent roles across owners. Give sends, cross-shard replies, and retirement a precise point at which they take effect. Exercise the difficult case first: an old worker finishes while another shard replaces its owner. Require every committed history to have a legal ordering in the reference `World`, including identical receipts and untouched replacement tickets. Measure independent actors and contended actors separately to see when extra owners pay for coordination. A native handler that never returns would still need separate support for mid-turn preemption. [Replay semantics](../RollCall/Recording.lean) · [Restart isolation](../RollCall/Proofs.lean)
 
 ## Proof boundary
 

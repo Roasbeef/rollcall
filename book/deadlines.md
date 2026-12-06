@@ -17,6 +17,8 @@ Three identifiers serve different purposes. The PID identifies the actor lifetim
 
 The second demo fills a capacity-two mailbox before validation completes. The first release reports `full`. The ticket stays pending and the adapter retains the result. After dispatch makes room, retrying the same result reports `admitted`. Releasing the consumed ticket again reports `spent`.
 
+You can work out who owns the result after each step. At `full`, the actor has a pending serial and the worker still has the computed height. After `admitted`, the serial is gone and the mailbox holds the validation event. Only after dispatch can the cursor change. Repeating expensive validation on `full` wastes work and could read a different input. Retry the computed event with its original ticket.
+
 A raw adapter owns the retry after `full`. The managed service retries an already-computed result. Its worker stays occupied until admission, retirement, or shutdown. A fire-and-forget actor-to-actor tell reports its admission through `Output.sent`. Design an acknowledgment, retry policy, or application-level limit if a particular message must reach its destination.
 
 **Try it.** Set a timer to fire at exactly the validation deadline in the simulator. Run one schedule that releases validation before firing and another in the opposite order. Dispatch the two admitted events in FIFO order each time. The first matching terminal event clears the pending attempt.

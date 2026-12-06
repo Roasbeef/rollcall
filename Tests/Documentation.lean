@@ -44,7 +44,7 @@ private def checkPage (root dir page : FilePath) : IO Nat := do
 def check : IO Unit := do
   let root ← Tests.projectRoot
   let mut count := 0
-  for folder in ["", "book", "docs", "wiki", "raw"] do
+  for folder in ["", "book", "docs", "wiki", "raw", "Examples"] do
     let dir := root / folder
     for entry in ← dir.readDir do
       if entry.path.extension == some "md" then

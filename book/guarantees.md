@@ -10,6 +10,9 @@ The Lean kernel checks the pure transitions used by the scheduler. The live owne
 | An immediate duplicate of an admitted result is spent | `World.complete_once` | Applies with an arbitrary second payload and the post-admission world. |
 | A full mailbox preserves a live pending ticket and the whole world | `World.complete_full` | The caller retains the external result. Retry requires a future opportunity for admission. |
 | An actor-state invariant holds wherever that actor is live | `World.actor_invariant` | The protocol author proves initialization and preservation by every handler event. `Examples.Seats.never_overbooked` is a complete client proof. |
+| Swapping two answers preserves the sink total | `Examples.Pipeline.swap_answers` | Two sink turns on arbitrary numbers and an arbitrary starting total. Delivery and eventual completion are separate obligations. |
+| An account applies a fresh credit and preserves the entire state on a retry | `Examples.Retry.fresh`, `duplicate`, `retains` | One account retains its list of applied operation IDs. |
+| An occupied permit rejects a contender and an old release cannot free a newer grant | `Examples.Permit.busy`, `old_release`, `matching_release` | One local authority during one actor lifetime. The matching release advances the grant number. |
 | The loopback reconnect follows the reference trace | `lake exe demo loopback` | One barrier-controlled native TCP schedule with two sockets and a held adapter. |
 | The regression suite distinguishes both deliberately incorrect schedulers | `lake exe mutations` | Source mutations in temporary checkouts. The script checks proof rejection, trace failure, and clean replay. |
 | Heartbeat latency under load | `lake exe baseline` | Linux process, offered load and build printed or documented with the measurement. |

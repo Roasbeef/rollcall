@@ -19,6 +19,12 @@ Expect Lean 4.36.0, followed by `occupied 3/3` from the demo. The tests open an 
 
 ## Choose a path
 
-If you know basic Lean structures, pattern matching, and `do` notation, start with [Your first actor](first-actor.md). The proof chapter introduces its two obligations from the same example. For a running service, go directly to [Run over TCP](live.md). If you are evaluating a correctness claim, the [guarantee table](guarantees.md) names the declarations and executable judges.
+If you're learning Lean, start with [Read a turn in Lean](read-lean.md). You'll evaluate a reservation in the editor, watch it pass through a real mailbox, and prove that a fourth reservation cannot overbook the room. You can run every example from the checkout.
+
+If you're building a service, start with [Build a file-scanning worker pool](worker-pool.md). You'll connect a pure collector to blocking filesystem calls, see when it is safe to close the service, and use the same distinction between submission and completion in a [pipeline](pipeline.md).
+
+If you already write concurrent systems, try the [retry and permit examples](coordination.md). Each one pairs a familiar race with a theorem you can deliberately break. Then follow a delayed result through a [supervised restart](reconnect.md) and reproduce it [over TCP](live.md).
+
+For the runtime itself, [Actors, threads, and OTP](execution.md) explains which parts execute in parallel. The [guarantee table](guarantees.md) identifies the pure safety theorems, native integration tests, and scheduling measurements.
 
 The book is readable as Markdown. To build a searchable offline edition, install mdBook 0.5.4 and run `mdbook build` at the repository root. Open `target/book/index.html`.

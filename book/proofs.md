@@ -19,6 +19,12 @@ theorem never_overbooked (w : World rooms) {r : Nat} (pid : Pid r)
 
 Lean checks this chapter when you run `lake build Examples.Seats`. `World.actor_invariant` lifts the local proof to a cell visible in a scheduler world. The runtime stores a proof of local reachability alongside each state. Spawn constructs the initial case. Dispatch constructs a new proof from the exact handler and event that produced the new state. Lean erases those proofs from the native executable.
 
+## Read a proof at the point where it could fail
+
+Place the cursor on the `release` branch in a Lean editor. You have an old count `s` and a hypothesis `h : s ≤ 3`. The new count is `s - 1`. The library fact `Nat.sub_le` establishes that the new count is at most `s`. Transitivity (`Nat.le_trans`) joins those facts to reach the goal. No assumptions about the previous sender or the next event appear in this argument.
+
+The two branches need different evidence. For a reservation, the clamp at three alone suffices, even for an unexpectedly large input state. For a release, the old bound matters. This difference helps when you design a new invariant. State what must hold at the start, and ask what each event needs to preserve it. The [credit and permit proofs](coordination.md) apply the same question to identities carried across turns.
+
 ## A theorem about the scheduler itself
 
 The reconnect theorem has a different shape. Given a registered PID, its live cell, and supervision enabled, crash installs a fresh generation. Delivering a ticket addressed to the old incarnation then returns exactly the replacement world paired with `stale`. Equality covers the mailbox, ready queue, outstanding tickets, and registry. The completion transition has no channel for emitting application commands. The simulator can consume the corresponding held adapter result and log its disposition.

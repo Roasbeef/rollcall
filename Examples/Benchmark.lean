@@ -1,5 +1,13 @@
 import RollCall
 
+/-!
+# Measure how long another actor waits
+
+Run `lake exe baseline` on Linux. A load actor repeatedly sends work to itself.
+Another actor receives a heartbeat. If a single work message does more arithmetic,
+what happens to the time between sending and handling the heartbeat?
+-/
+
 namespace Examples.Benchmark
 open RollCall
 
@@ -9,6 +17,16 @@ inductive Event (role : Nat) where
   | heartbeat
 
 abbrev protocol : Protocol Nat := ⟨fun _ => UInt64, Event, fun _ => Empty⟩
+
+/-!
+## Make the load repeatable
+
+`burn` performs a fixed number of operations on a 64-bit number. `Id.run do`
+lets a pure function use local variables and a loop. The accumulator becomes
+the next actor state so its value survives between work messages. The initial
+`prime` message controls how many work messages circulate. Each one queues
+another copy at the end of its turn.
+-/
 
 private def burn (rounds : Nat) (state : UInt64) : UInt64 := Id.run do
   let mut acc := state
@@ -27,6 +45,15 @@ def actors : Program protocol := fun r => Behavior.on (r := r) 1 fun e => do
 private def rss : IO String := do
   let data ← IO.FS.readFile "/proc/self/status"
   return (data.splitOn "\n").find? (·.startsWith "VmRSS:") |>.getD "unavailable"
+
+/-!
+## Time one heartbeat from submission through dispatch
+
+Wait until a work turn has run before starting the measurements. The caller
+timestamps a heartbeat and the observer timestamps its dispatch. Only one is
+outstanding, so the next channel value belongs to that heartbeat. Sort the
+sample times to find the median and 99th percentile in microseconds.
+-/
 
 private def measure (label : String) (depth rounds count : Nat) : IO Unit := do
   let pulses : Std.CloseableChannel Nat ← Std.CloseableChannel.new
@@ -54,6 +81,16 @@ private def measure (label : String) (depth rounds count : Nat) : IO Unit := do
     IO.println s!"{label}: depth={depth} iterations/turn={rounds} n={count} elapsed={elapsed}ms p50={pct 50}us p99={pct 99}us"
     rt.stop hot
   finally rt.close
+
+/-!
+## Change the number of scheduling opportunities
+
+First sample resident memory with 2,000 idle actors. They have cells and
+mailboxes in one runtime. Then compare a full mailbox with cheap turns, one
+long turn at a time, and shorter turns. Splitting the arithmetic gives the
+heartbeat more opportunities to run. The assertion checks that 64 short
+chunks produce the same accumulator as one long computation.
+-/
 
 def run : IO Unit := do
   IO.println "scheduler owners=1 adapter workers=0 mailbox capacity=128; one heartbeat in flight"

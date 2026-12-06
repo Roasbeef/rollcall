@@ -1,5 +1,13 @@
 import Examples.Trace
 
+/-!
+# Save a race and replay it from a file
+
+Run `lake exe demo explore 42 7 64 /tmp/rc.json`, then
+`lake exe demo replay /tmp/rc.json`. You can hand that file to someone else.
+It includes the actual inputs and ordering. Replay requires neither seed.
+-/
+
 namespace Examples.TraceCLI
 open RollCall
 
@@ -8,10 +16,22 @@ private def num (s : String) : IO Nat :=
   | some n => pure n
   | none => throw <| IO.userError s!"expected a natural number, got {s}"
 
+/-!
+## Choose what to preserve
+
+`explore` takes a scheduling seed, a data seed, and a maximum number of steps.
+The arguments arrive as strings, so `num` checks each conversion. `replay`
+decodes the saved choices and prints the resulting observations. `minimize`
+tries deleting choices from a failing run. A deletion counts only if replay
+still reaches the original violation. Removing the initial spawn, for example,
+could cause a different error that explains nothing about the original race.
+-/
+
 def run (args : List String) : IO Unit := do
   match args with
   | ["explore", schedule, dataSeed, fuel, path] =>
     let run := Trace.sample (← num schedule) (← num dataSeed) (← num fuel)
+    -- Write before reporting a failure so its last choice can be replayed.
     IO.FS.writeFile path (encodeTrace run.history ++ "\n")
     if let some reason := run.failure then throw (IO.userError reason)
     IO.println s!"recorded {run.history.length} choices"
@@ -32,5 +52,5 @@ def run (args : List String) : IO Unit := do
       | .ok _ => false
     IO.FS.writeFile path (encodeTrace trace ++ "\n")
     IO.println s!"{failure}; witness {trace.length} steps"
-  | _ => throw <| IO.userError "usage: demo seats|watch|reconnect|loopback|backpressure|deadline|fan-in|explore SCHEDULE DATA STEPS FILE|record-reconnect FILE|replay FILE|minimize INPUT OUTPUT"
+  | _ => throw <| IO.userError "usage: demo seats|watch|reconnect|loopback|backpressure|deadline|fan-in|pipeline|retry|permit|worker-pool [PATH ...]|explore SCHEDULE DATA STEPS FILE|record-reconnect FILE|replay FILE|minimize INPUT OUTPUT"
 end Examples.TraceCLI
