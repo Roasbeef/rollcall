@@ -1,46 +1,92 @@
 # Roll Call
 
-Roll Call is a local actor runtime for Lean 4.36.0. Write a pure handler, run it under a deterministic scheduler or over real sockets, and prove invariants about the same transitions. The library uses Lean's standard library and has no external Lake dependencies.
+Roll Call is a local actor runtime for Lean. A protocol author writes a pure function that handles one event and describes what to do next. The same function runs behind a TCP connection, in a simulator where you choose which event happens next, and in a Lean theorem about every reachable actor state. The project uses Lean 4.36.0 and its standard library.
 
-The reconnect demo exercises the problem that motivated the design. A peer requests validation, disconnects, and restarts under the same name. Both incarnations use request 7. The kernel checks that releasing the old result preserves the replacement's entire scheduler world, including its still-pending work. The loopback test checks that the replacement can process its own reply and advance exactly once.
+## Why an actor needs more than a name
 
-## Start here
+A peer asks a worker to validate request 7, then disconnects. Its supervisor starts a replacement under the same name. The replacement also issues request 7. When the old worker finishes, its result has the right Lean type, peer name, and request number. Delivering it to the current peer would advance the wrong cursor.
+
+Roll Call gives each running actor an *incarnation*, identified by a typed process ID (PID). A job captures its owner's PID when the actor issues it. One scheduler owner orders retirement, restart, and completion, so the identity check and mailbox admission happen in the same transition. Lean proves that releasing the old ticket leaves the entire scheduler world unchanged. That includes the replacement's pending ticket, which it still needs to make progress. [Architecture](docs/architecture.md) · [Theorem and assumptions](book/guarantees.md)
+
+With [Elan](https://lean-lang.org/install/) installed, try the race from the checkout:
 
 ```sh
-lake build
 lake exe demo reconnect
-lake test
 ```
 
-Install [Elan](https://lean-lang.org/install/) to let Lake select the pinned compiler. Begin with [Your first actor](book/first-actor.md) or read [The Roll Call Book](book/index.md) from the beginning. The [public API reference](book/api.md) covers typed sends and replies, worker jobs, timers, supervision and monitors. The [architecture](docs/architecture.md) and [guarantee table](book/guarantees.md) identify the model, theorems and live assumptions.
+The trace ends with these observations:
 
-## Run a demo
+```text
+release 0/0 RollCall.Delivery.stale
+release 1/0 RollCall.Delivery.admitted
+dispatch 0/1 Examples.Peer.Event.validated { number := 0, request := 7 } 80
+replacement cursor=80 commits=1 pendingTickets=0
+```
 
-| Command after `lake exe demo` | What to observe |
+In the release lines, `0/0` and `1/0` are generation and ticket serial. Each incarnation issued its first job. Run `lake exe demo loopback` to drive the same race over two TCP connections and replay the recorded scheduler decisions. [Reconnect walkthrough](book/reconnect.md) · [Loopback test](Examples/Loopback.lean)
+
+## Write a handler and prove its bound
+
+A room with three seats can receive reservations from several clients. Give the room ownership of its occupancy count. Each turn handles one event, so the capacity check and the update see the same count.
+
+<!-- source: Examples/Seats.lean#model -->
+```lean
+inductive Event where
+  | reserve | release
+  deriving Repr
+
+abbrev protocol : Protocol Nat := ⟨fun _ => Nat, fun _ => Event, fun _ => Empty⟩
+
+def rooms : Program protocol := fun r => Behavior.on (r := r) 0 fun event => do
+  match event with
+  | .reserve => modify fun occupied => min 3 (occupied + 1)
+  | .release => modify fun occupied => occupied - 1
+```
+
+Here the role type is `Nat`, so each room number gets its own state. Its mailbox accepts `Event`, and `Empty` means it has no external jobs. In `lake exe demo seats`, four reservation messages enter the mailbox and the room finishes with three occupied seats. To prove the capacity bound for *any* schedule, the author shows that the initial count fits and each event preserves the bound. `World.actor_invariant` carries that proof to every live room. [Complete example and proof](Examples/Seats.lean) · [Your first actor](book/first-actor.md)
+
+## What crosses a restart?
+
+A *watch* lets a caller wait for the retirement of one particular incarnation. This example starts with a supervised room. It waits for the old room's retirement notice, then uses both addresses.
+
+<!-- source: Examples/Watch.lean#retire -->
+```lean
+def watchRestart (rt : Runtime Seats.rooms) (room : Pid (12 : Nat)) : IO (Delivery × Delivery) := do
+  let some down ← rt.watch room | throw (IO.userError "room already closed")
+  let some fresh ← rt.crash room | throw (IO.userError "room had no supervisor")
+  let some notice ← IO.wait down | throw (IO.userError "runtime closed")
+  unless notice.pid.generation == room.generation do throw (IO.userError "wrong retirement")
+  return (← rt.send room .reserve, ← rt.send fresh .reserve)
+```
+
+Run `lake exe demo watch`. The old address returns `stale`. The new one returns `admitted`, which means the reservation entered the mailbox. A client that needs the business outcome can send a typed reply address with its request. The fan-in example uses `Turn.ask` to capture the coordinator's PID and `Turn.tell` to return each finished value. [Watch example](Examples/Watch.lean) · [Typed conversations](book/conversations.md)
+
+## Try a different ordering
+
+| Command after `lake exe demo` | Question the example answers |
 |---|---|
-| `seats` | Four reservation events fit three seats. The same program has a checked capacity invariant. |
-| `fan-in` | Two worker jobs return in a barrier-controlled order, 9 then 4. The coordinator and worker have different mailbox types. |
-| `reconnect` | A retired ticket drops and a replacement's ticket advances its cursor exactly once. |
-| `loopback` | Two real TCP connections exercise the same supervised race and match the pure trace. |
-| `deadline` | A request times out and its number is reused within the same incarnation. An application attempt number separates the results. |
-| `backpressure` | A full mailbox preserves a held result. Retry succeeds and an immediate duplicate is spent. |
-| `explore 42 7 64 /tmp/rc.json` followed by `replay /tmp/rc.json` | Generate choices and replay the recorded inputs independently of the generator. |
+| `fan-in` | What if the second job finishes first? Two workers return 9 then 4 to a coordinator with a different mailbox type. |
+| `deadline` | What if a request times out but the actor stays alive? The old result can still enter its mailbox. An application attempt number keeps it from completing the retry. |
+| `backpressure` | Who owns a result when its destination is full? The worker can retry the same ticket. Successful admission consumes it, and an immediate duplicate reports `spent`. |
+| `explore 42 7 64 /tmp/rc.json` followed by `replay /tmp/rc.json` | Can another run reproduce the ordering? Replay reads the recorded inputs, including the target generations, independently of how the generator now selects them. |
 
-## Verify and measure
+The [book](book/SUMMARY.md) builds from these examples to native TCP and application proofs. The [API reference](book/api.md) covers admission, timers, watches, supervision, and shutdown.
+
+## Build and verify
 
 ```sh
 lake build
 lake test
 lake exe mutations
-lake exe baseline
-mdbook build
 ```
 
-Lake builds the library and audits theorem dependencies. The native test driver runs the acceptance suite and checks tutorial excerpts. The mutation run uses temporary copies of the scheduler. The Linux baseline measures parked actors and heartbeat latency under three loads. mdBook 0.5.4 builds a searchable offline edition in `target/book/`. See the [scheduling baseline](docs/baseline.md) for a recorded run and its configuration.
+The build checks theorem dependencies. The test suite runs native concurrency and TCP cases, replays recorded histories, and checks the documentation excerpts against compiled source. The mutation runner builds two deliberately incorrect schedulers in temporary directories. It checks that their proofs fail, finds a trace that distinguishes each error, and replays that trace on the clean executable.
 
-## Use it from another Lake project
+The proofs cover the pure scheduler. The live tests check how the owner, sockets, timers, and adapters implement those decisions. Run `lake exe baseline` on Linux to measure the cost of a long turn under load. Run `mdbook build` with mdBook 0.5.4 for a searchable offline book in `target/book/`. [Guarantees and execution assumptions](book/guarantees.md) · [Recorded scheduling baseline](docs/baseline.md)
 
-Use the same Lean toolchain and add a Git requirement for `rollcall` to `lakefile.toml`. Set `rev` to the exact commit you reviewed.
+## Use Roll Call in a Lake project
+
+Use the same Lean toolchain and add the following requirement to `lakefile.toml`. Set `rev` to the commit you reviewed, then `import RollCall` from your Lean code.
 
 ```toml
 [[require]]
@@ -48,5 +94,3 @@ name = "rollcall"
 git = "https://github.com/Roasbeef/rollcall.git"
 rev = "<commit>"
 ```
-
-Then `import RollCall`. A process can host multiple runtimes. Each allocates its own address scope. PIDs belong to the running process and its runtime lifetime.
