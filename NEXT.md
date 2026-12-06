@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Start with [the runtime design](docs/design.md). The original implementation sequence below is preserved for context. The local runtime now executes the supervised peer race, replays it, and checks the isolation theorem. See the [current architecture](docs/architecture.md), [book](book/index.md), and [verification commands](README.md#verify-and-measure). Stock Lean 4 and a local runtime are the intended starting point.
+Start with [the runtime design](docs/design.md). The original implementation sequence below is preserved for context. The local runtime now executes the supervised peer race, replays it, and checks the isolation theorem. See the [current architecture](docs/architecture.md), [book](book/index.md), and [verification commands](README.md#build-and-verify). Stock Lean 4 and a local runtime are the intended starting point.
 
 ## Acceptance trace
 
