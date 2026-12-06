@@ -19,7 +19,7 @@ Import `RollCall` and open its namespace. The public types are parameterized by 
 | Operation | Result or effect |
 |---|---|
 | `Runtime.start prog capacity observe` | Starts a dedicated scheduler owner. Capacity defaults to 64 per mailbox. The observer sees each committed output in order. The optional `record` callback receives replayable scheduler frames. |
-| `Service.start prog run onError` | Adds a fixed worker pool. Named parameters include `workers`, `capacity`, `observe`, and `record`. Use `service.runtime` for actor operations. |
+| `Service.start prog run onError` | Adds a fixed worker pool. `workers` sets its thread count and `capacity` bounds each mailbox. Use `(admission := .bounded limit onFull)` to cap outstanding jobs across the service. The default is `.unlimited`. |
 | `rt.spawn role supervised` | `some pid` for a new live incarnation, `none` for an occupied role. Supervision defaults to false. |
 | `rt.lookup role` | Snapshots the PID currently bound to the role. |
 | `rt.send pid event` | Acknowledges mailbox admission. |
@@ -33,6 +33,8 @@ Import `RollCall` and open its namespace. The public types are parameterized by 
 | `rt.close`, `service.close` | Refuse new calls and join owned threads. Close may be called repeatedly. |
 
 ## Interpret delivery
+
+The bounded service calls `onFull role pid job` on the scheduler owner when a job has no slot. Its observer also receives `Output.jobFull`. Hand the refusal to the caller through a nonblocking notification. The refused request has no ticket. A later retry is a new request. To inspect the number of occupied slots, call `service.runtime.read (·.outstanding)`. Timers use separate tickets. A limit of zero disables job admission.
 
 | Outcome | Caller action |
 |---|---|

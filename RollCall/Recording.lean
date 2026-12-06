@@ -7,6 +7,7 @@ inductive Input {R : Type} (p : Protocol R) where
   | spawn (r : R) (supervised : Bool)
   | send {r : R} (pid : Pid r) (event : p.Event r)
   | complete {r : R} (ticket : Ticket r) (event : p.Event r)
+  | finishJob {r : R} (ticket : Ticket r) (event : p.Event r)
   | monitor {r : R} (pid : Pid r) (watcher : Nat)
   | stop {r : R} (pid : Pid r)
   | crash {r : R} (pid : Pid r)
@@ -30,7 +31,7 @@ variable {R : Type} {p : Protocol R}
 
 abbrev Reply : Input p → Type
   | .spawn r _ => Option (Pid r)
-  | .send .. | .complete .. => Delivery
+  | .send .. | .complete .. | .finishJob .. => Delivery
   | .monitor .. => Bool
   | .stop .. | .dispatch => Unit
   | .crash (r := r) _ => Option (Pid r)
@@ -48,6 +49,9 @@ def apply (w : World prog) (i : Input p) : World prog × i.Reply × List (Output
   | .complete ticket e =>
     let (next, d) := w.complete ticket e
     (next, d, [])
+  | .finishJob ticket e =>
+    let (next, d) := w.finishJob ticket e
+    (next, d, [])
   | .monitor pid key =>
     let (next, ok) := w.monitor pid key
     (next, ok, [])
@@ -64,7 +68,7 @@ def apply (w : World prog) (i : Input p) : World prog × i.Reply × List (Output
 def receipt (i : Input p) (value : i.Reply) (outputs : List (Output p)) : Receipt R :=
   match i with
   | .spawn .. | .crash .. => .binding (value.map Pid.generation)
-  | .send .. | .complete .. => .admission value
+  | .send .. | .complete .. | .finishJob .. => .admission value
   | .monitor .. => .registration value
   | .stop .. => .stopped
   | .dispatch =>
@@ -73,7 +77,7 @@ def receipt (i : Input p) (value : i.Reply) (outputs : List (Output p)) : Receip
     | _ => .turn none
 end Input
 
-/-- Replay a native recording, checking every receipt. Supply the original scope and capacity.
+/-- Replay a native recording, checking every receipt. Supply the original scope and capacities.
 Timer firings enter as completions. Wall-clock latency is outside this check. -/
 def replayFrames {R : Type} [BEq R] [Hashable R] [LawfulBEq R] [LawfulHashable R]
     {p : Protocol R} {prog : Program p} (initial : World prog) (frames : Array (Frame p)) :

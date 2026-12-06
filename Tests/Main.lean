@@ -1,6 +1,7 @@
 import Examples.Watch
 import Tests.Axioms
 import Tests.Documentation
+import Tests.WorkAdmission
 import Examples.FanIn
 import Examples.WorkerPool
 import Examples.Pipeline
@@ -137,7 +138,9 @@ private def workerPool : IO Unit := IO.FS.withTempDir fun dir => do
   IO.FS.writeFile first "abc"
   IO.FS.writeFile second "🍐"
   let paths := [first, missing, second, first, first, first]
-  let results ← WorkerPool.scan paths
+  let refused ← IO.mkRef (#[] : Array System.FilePath)
+  let results ← WorkerPool.scan paths 2 3 fun path => refused.modify (·.push path)
+  check ((← refused.get) == #[second, first]) "unexpected refused paths or retry order"
   let mut seen := #[]
   for (path, result) in results do
     match result with
@@ -165,6 +168,7 @@ private def suite : IO Unit := do
   discard <| Watch.run
   adapterFailure
   workerPool
+  Tests.WorkAdmission.run
   check ((← Pipeline.run) == 13) "pipeline lost or duplicated a square"
   discard <| FanIn.run
   IO.println "PASS two-worker fan-in with forced reverse completions"

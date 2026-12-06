@@ -38,10 +38,9 @@ def dispatch (s : Simulation prog) : Simulation prog × List (Output p) := Id.ru
 /-- Release a held adapter result. A full mailbox leaves the environment holding the result. -/
 def release (s : Simulation prog) {r : R} (ticket : Ticket r) (event : p.Event r) :
     Except String (Simulation prog × Delivery) := do
-  let matchesTicket := fun (j : Held p) => j.role == r &&
-    j.ticket.owner.scope == ticket.owner.scope && j.ticket.owner.generation == ticket.owner.generation && j.ticket.serial == ticket.serial
+  let matchesTicket := fun (j : Held p) => j.ticket.workKey == ticket.workKey
   unless s.jobs.any matchesTicket do throw "ticket is not held by the adapter"
-  let (world, d) := s.world.complete ticket event
+  let (world, d) := s.world.finishJob ticket event
   let jobs := if d == .full then s.jobs else s.jobs.filter (fun j => !matchesTicket j)
   return ({ s with world, jobs }, d)
 

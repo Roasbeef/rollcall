@@ -12,6 +12,11 @@ run_cmd do
       ``RollCall.World.restart_fresh, ``RollCall.World.stale_complete,
       ``RollCall.World.stale_after_restart, ``RollCall.World.actor_invariant,
       ``RollCall.World.complete_once, ``RollCall.World.complete_full,
+      ``RollCall.World.admitJob_count, ``RollCall.World.admitJob_full, ``RollCall.World.finishJob_full,
+      ``RollCall.WorkAdmission.reserve_available, ``RollCall.WorkAdmission.reserve_count,
+      ``RollCall.WorkAdmission.release_count,
+      ``RollCall.Input.holds_between_dispatches, ``RollCall.Input.work_bound_after,
+      ``RollCall.World.dispatch_job_count, ``RollCall.World.dispatch_jobs_le,
       ``Examples.Pipeline.swap_answers, ``Examples.Retry.duplicate, ``Examples.Retry.retains,
       ``Examples.Retry.fresh, ``Examples.Permit.busy, ``Examples.Permit.other_client, ``Examples.Permit.old_release,
       ``Examples.Permit.matching_release] do

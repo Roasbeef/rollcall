@@ -15,3 +15,7 @@ The [README](../README.md) connects the reconnect trace to the room invariant an
 ## [2026-12-06] query | OTP, workers, and scheduling
 
 Documented the single owner, message-sized turns, dedicated adapter workers, and supervision scope in [runtime choices](runtime.md). The [worked examples](../Examples/README.md) and [runtime proposals](../docs/architecture.md#where-to-improve-the-runtime) connect those choices to observable workloads and proof obligations.
+
+## [2026-12-06] query | Service-wide bounded work admission
+
+Recorded the reservation lifetime and behavior at capacity in [runtime choices](runtime.md). The [scheduler proof](../RollCall/Proofs.lean) bounds outstanding jobs across a history. The [file pool](../book/worker-pool.md) shows refusal and retry, and the [runtime tests](../Tests/WorkAdmission.lean) cover a saturated restart and shutdown.

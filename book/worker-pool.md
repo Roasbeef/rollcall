@@ -36,7 +36,7 @@ abbrev files : Protocol Unit where
 ```lean
 def collector : Program files := fun _ => Behavior.on #[] fun
   | .scan paths => do
-    -- Emit all the requests now. The service runs them after the turn commits.
+    -- The owner considers these requests in order. Only admitted jobs reach workers.
     for path in paths do Turn.request path
   | .finished path result =>
     -- Append in the order replies reach this collector.
@@ -49,7 +49,8 @@ When the collector handles `.scan`, `Turn.request path` records a command. It do
 
 <!-- source: Examples/WorkerPool.lean#service -->
 ```lean
-def startPool (observe : Output files → BaseIO Unit) : IO (Service collector) :=
+def startPool (limit : Nat) (onFull : FilePath → BaseIO Unit)
+    (observe : Output files → BaseIO Unit) : IO (Service collector) :=
   Service.start collector
     (run := fun _ path => do
       let info ← path.metadata  -- The worker can block here while the collector keeps running.
@@ -57,29 +58,61 @@ def startPool (observe : Output files → BaseIO Unit) : IO (Service collector) 
     -- A failed lookup still owes the caller one completion.
     (onError := fun _ path err => .finished path (.error err.toString))
     (workers := 4)
+    -- Refused paths never reach path.metadata. Report them without blocking the owner.
+    (admission := .bounded limit fun _ _ path => onFull path)
     (observe := observe)
 ```
 
 `run` is the adapter, the function that performs an external job. The service can run four calls to `path.metadata` concurrently. Its ticket ties each reply to the actor that issued the job. If the mailbox is full, the worker retains its computed reply and retries delivery. Looking up the file again on a retry could produce a different size.
 
-Four workers bound how many jobs can be in progress. The batch above still queues one job for every path in a single turn. For a long stream, keep a window of outstanding jobs. Submit the next path when the collector handles a completion. That bounds queued work as well as active filesystem calls.
+## Fill the pool on purpose
+
+Run `lake exe demo worker-pool-full`. The service has four worker threads, but the demo gives it only two outstanding job slots. The collector requests three paths in one turn. The scheduler decides admission for the whole turn before a worker can return a result.
+
+```text
+Offering three files to a pool with two slots
+pool full: RollCall.lean will be retried after this batch
+```
+
+The first two requests each reserve a slot. The third produces `Output.jobFull` with the collector's PID and the refused path. It allocates no ticket and runs no filesystem call. The required `onFull` callback signals the caller. It runs on the scheduler owner, so keep it short. The caller waits for the admitted results, retries the refused file, and prints all three sizes.
+
+A slot stays occupied while the job is queued, while its worker runs, and while its result waits to enter a full mailbox. All actors share the same limit. Retiring an actor cannot stop its filesystem call, so its job retains the slot until the worker reports back. A stale result then frees that job's slot.
+
+Lean checks both sides of the accounting. `World.dispatch_job_count` shows that a turn increases the outstanding count by exactly the number of job outputs it publishes. `Input.work_bound_after` shows that the count stays within the original limit after any sequence of scheduler inputs. A zero limit refuses every job and still allows ordinary messages and timers. The scanner needs a positive limit to make progress on retries. [Guarantees and assumptions](guarantees.md)
 
 ## Wait for the collector to commit the last result
 
 <!-- source: Examples/WorkerPool.lean#scan -->
 ```lean
-def scan (paths : List FilePath) : IO Results := do
-  let completions : Std.Channel Unit ← Std.Channel.new
-  let pool ← startPool fun out => do
-    -- Signal only after the collector has appended a result. The dots ignore its payload.
+inductive Notice where
+  | finished
+  | full (path : FilePath)
+  deriving Inhabited
+
+def scan (paths : List FilePath) (limit := 4) (batchSize := limit)
+    (onFull : FilePath → IO Unit := fun _ => pure ()) : IO Results := do
+  if limit == 0 || batchSize == 0 then throw (IO.userError "scanner needs a positive limit and batch size")
+  let notices : Std.Channel Notice ← Std.Channel.new
+  let pool ← startPool limit (fun path => discard <| notices.trySend (.full path)) fun out => do
+    -- Only dispatch confirms that the collector has appended this result.
     if let .dispatched _ _ (.finished ..) := out then
-      discard <| completions.trySend ()
+      discard <| notices.trySend .finished
   try
     let some pid ← pool.runtime.spawn () | throw (IO.userError "collector already running")
-    unless (← pool.runtime.send pid (.scan paths)) == .admitted do
-      throw (IO.userError "batch refused")
-    -- Wait once per submission, including duplicates. An empty batch skips the wait.
-    for _ in paths do discard <| completions.sync.recv
+    let mut waiting := paths
+    while !waiting.isEmpty do
+      let (batch, rest) := waiting.splitAt batchSize
+      unless (← pool.runtime.send pid (.scan batch)) == .admitted do
+        throw (IO.userError "collector mailbox refused the batch")
+      let mut retry := []
+      for _ in batch do
+        match ← notices.sync.recv with
+        | .finished => pure ()
+        | .full path =>
+          onFull path  -- This callback runs on the caller and may print.
+          retry := path :: retry
+      -- Reverse the prepended paths to retry them in their original order.
+      waiting := retry.reverse ++ rest
     let some results ← pool.runtime.state pid | throw (IO.userError "collector retired")
     return results
   finally pool.close  -- Join the workers even if the caller exits with an error.
@@ -87,7 +120,7 @@ def scan (paths : List FilePath) : IO Results := do
 
 Trace a single file through `scan`. First the runtime admits the batch. The collector submits the file, a worker reads its size, and the service admits a `.finished` reply. Only **dispatching** that reply updates the collector's array. The observer sends a signal at that point. An early signal at job submission would allow the caller to read an empty array and close the service while the lookup was still in progress.
 
-The channel carries `Unit` because the array already holds the data. In the pattern `.finished ..`, the two dots ignore the fields of that constructor. `finally` closes the service on both return and error. With zero inputs the caller waits for zero signals and returns an empty array.
+The channel carries one `Notice` for each path in a batch. A `finished` notice needs no payload because the array already holds the result. A `full` notice carries the path so the caller can retry it. The ordinary scanner submits at most four paths at once. In the saturation demo, `batchSize` exceeds `limit` by one. Both use the same collector and admission code. With zero inputs the caller skips the loop and returns an empty array.
 
 **Try it.** Run with one missing path and one existing file. Which part of the program keeps the missing path from preventing the successful result? Find the call to `onError` in the service and follow its return value all the way into the array. Then try `lake exe demo fan-in` for an example that deliberately forces one job to finish before another. [Typed conversations](conversations.md)
 

@@ -106,6 +106,7 @@ def view (w : World peers) (pid : Pid (0 : Nat)) : Option View := do
 def observe : Output protocol → String
   | .dispatched r pid e => s!"dispatch {r}/{pid.generation} {reprStr e}"
   | .job r t j => s!"job {r}/{t.owner.generation}/{t.serial} request={j.attempt.request}"
+  | .jobFull r pid j => s!"pool full {r}/{pid.generation} request={j.attempt.request}"
   | .timer r t ms _ => s!"timer {r}/{t.owner.generation}/{t.serial} +{ms}ms"
   | .sent addr d => s!"send {addr.role}/{addr.pid.generation} {reprStr d}"
   | .down d => s!"down {d.role}/{d.pid.generation} watcher={d.watcher}"

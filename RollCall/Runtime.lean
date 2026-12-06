@@ -96,10 +96,8 @@ private def loop (inbox : Std.CloseableChannel (Message prog)) (initial : World 
       w := next
       alarms ← publish observe (← IO.monoMsNow) alarms outputs
 
-/-- The observer runs at commit order on the owner. Enqueue adapter work there and return promptly. -/
-def start (prog : Program p) (capacity := 64)
-    (observe : Output p → BaseIO Unit := fun _ => pure ())
-    (record : Frame p → BaseIO Unit := fun _ => pure ()) : IO (Runtime prog) := do
+private def startWithLimits (prog : Program p) (capacity : Nat) (workLimit : Option Nat)
+    (observe : Output p → BaseIO Unit) (record : Frame p → BaseIO Unit) : IO (Runtime prog) := do
   if capacity == 0 then throw <| IO.userError "mailbox capacity must be positive"
   let scope ← scopes.atomically (modifyGet fun n => (n, n + 1))
   let inbox ← Std.CloseableChannel.new
@@ -113,13 +111,19 @@ def start (prog : Program p) (capacity := 64)
         reply.resolve (some d)
     observe out
   let owner ← IO.asTask (prio := .dedicated) do
-    try loop inbox { capacity, scope } publishOutput record finally
+    try loop inbox { capacity, scope, workLimit } publishOutput record finally
       discard inbox.close.toBaseIO
       while let some message ← inbox.tryRecv do message.reject
       let sub ← subscriptions.get
       subscriptions.set {}
       for (_, reply) in sub.waiting do reply.resolve none
   return ⟨inbox, record, subscriptions, owner⟩
+
+/-- The observer runs at commit order on the owner. Enqueue adapter work there and return promptly. -/
+def start (prog : Program p) (capacity := 64)
+    (observe : Output p → BaseIO Unit := fun _ => pure ())
+    (record : Frame p → BaseIO Unit := fun _ => pure ()) : IO (Runtime prog) :=
+  startWithLimits prog capacity none observe record
 
 private def request (rt : Runtime prog) (f : World prog → BaseIO (World prog × α × List (Output p))) : IO α := do
   let reply : IO.Promise (Option α) ← IO.Promise.new
@@ -189,16 +193,27 @@ structure Service {R : Type} [BEq R] [Hashable R] {p : Protocol R} (prog : Progr
   private workers : Array (Task (Except IO.Error Unit))
 
 namespace Service
+/-- Opting into bounded admission requires handling refusals. The callback runs on the owner. -/
+inductive Admission {R : Type} (p : Protocol R) where
+  | unlimited
+  | bounded (limit : Nat) (onFull : (r : R) → Pid r → p.Job r → BaseIO Unit)
+
 def start (prog : Program p) (run : (r : R) → p.Job r → IO (p.Event r))
     (onError : (r : R) → p.Job r → IO.Error → p.Event r)
     (workers := 2) (capacity := 64)
     (observe : Output p → BaseIO Unit := fun _ => pure ())
-    (record : Frame p → BaseIO Unit := fun _ => pure ()) : IO (Service prog) := do
+    (record : Frame p → BaseIO Unit := fun _ => pure ())
+    (admission : Admission p := .unlimited) : IO (Service prog) := do
   if workers == 0 then throw <| IO.userError "at least one adapter worker is required"
   let jobs ← Std.CloseableChannel.new
-  let rt ← Runtime.start prog capacity (record := record) fun o => do
+  let limit := match admission with | .unlimited => none | .bounded n _ => some n
+  let rt ← Runtime.startWithLimits prog capacity limit (record := record) fun o => do
     observe o
-    if let .job .. := o then discard <| jobs.trySend o
+    match o with
+    | .job .. => discard <| jobs.trySend o
+    | .jobFull r pid job =>
+      if let .bounded _ onFull := admission then onFull r pid job
+    | _ => pure ()
   let mut pool := #[]
   for _ in [:workers] do
     let task ← IO.asTask (prio := .dedicated) do
@@ -206,7 +221,10 @@ def start (prog : Program p) (run : (r : R) → p.Job r → IO (p.Event r))
         if let .job r ticket job := o then
           let result ← try run r job catch e => pure (onError r job e)
           repeat
-            let outcome ← try rt.complete ticket result catch _ => return
+            let outcome ← try
+              if limit.isSome then rt.submit (.finishJob ticket result)
+              else rt.complete ticket result
+            catch _ => return
             if outcome != .full then break
             IO.sleep 1
     pool := pool.push task
