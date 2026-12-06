@@ -42,11 +42,13 @@ def check(work, name, replacement, reason):
     # Compile the executable witness independently of the deliberately broken theorem.
     exports = checkout / "RollCall.lean"
     exports.write_text(exports.read_text().replace("import RollCall.Proofs\n", ""))
-    run(checkout, "lake", "build", "demo")
-    demo = checkout / ".lake/build/bin/demo"
+    run(checkout, "lake", "build", "Examples.TraceCLI")
+    runner = checkout / "Witness.lean"
+    runner.write_text("import Examples.TraceCLI\ndef main := Examples.TraceCLI.run\n")
+    demo = ["lake", "env", "lean", "--run", str(runner)]
     trace = work / f"{name}.json"
-    out = run(checkout, demo, "minimize", work / "reconnect.json", trace)
-    if reason not in out or reason not in run(checkout, demo, "replay", trace, success=False):
+    out = run(checkout, *demo, "minimize", work / "reconnect.json", trace)
+    if reason not in out or reason not in run(checkout, *demo, "replay", trace, success=False):
         raise RuntimeError(f"wrong mutation witness\n{out}")
     clean = run(ROOT, ROOT / ".lake/build/bin/demo", "replay", trace)
     print(f"{name}: theorem rejected; {out.strip()}; clean {clean.splitlines()[-1]}", flush=True)
