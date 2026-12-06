@@ -1,5 +1,7 @@
 # Runtime design
 
+This is the founding design. The [implemented architecture](architecture.md) and [guarantee table](../book/guarantees.md) describe the current release, including runtime address scopes and preservation of outstanding tickets.
+
 Roll Call targets long-lived protocol processes such as a peer connection, payment attempt, or channel session. Each instance owns its state and handles one event at a time. The first version runs locally on stock Lean 4. Process identity, failure, and observable effects are part of the specification from the start.
 
 ## The programming model

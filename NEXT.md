@@ -1,6 +1,6 @@
 # Implementation handoff
 
-Start with [the runtime design](docs/design.md). The repository currently contains the design only. The first implementation should make one supervised peer race executable, reproducible, and provable. Stock Lean 4 and a local runtime are the intended starting point.
+Start with [the runtime design](docs/design.md). The original implementation sequence below is preserved for context. The local runtime now executes the supervised peer race, replays it, and checks the isolation theorem. See the [current architecture](docs/architecture.md), [book](book/index.md), and [verification commands](README.md#verify-and-measure). Stock Lean 4 and a local runtime are the intended starting point.
 
 ## Acceptance trace
 
@@ -22,4 +22,8 @@ Run that trace in the pure interpreter. Then exercise the same behavior using lo
 4. **Live shell.** Use a serialized scheduler owner for the first cut, bounded admission with explicit feedback, and a small asynchronous socket adapter. Ensure the callback captures the issuing PID. Run the loopback test and compare the application-visible events with the reference semantics. Keep scheduler choices and blocking IO out of the pure behavior.
 5. **Scheduling baseline.** Record worker configuration, queue capacities, run length and offered load. Measure resident memory for parked peers and heartbeat p50/p99 under a mailbox flood and a CPU-heavy turn. Compare bounded chunks with an unsplit turn under the same workload. Use these results to decide whether deeper scheduler work is justified.
 
-A good first implementation PR covers steps 1 and 2 with a passing trace and a checked theorem. Document the actual build, proof, test, and replay commands as their entry points land. The full initial version is demonstrated when the fixed trace, generated histories, proof, and loopback run agree. Distributed PIDs, durable mailboxes, additional OTP restart strategies and compiler preemption can follow independently.
+## Current status
+
+All five initial milestones have runnable entry points. Build with `lake build`, check the model and live TCP trace with `lake test`, audit theorem dependencies with `lake env lean Tests/Axioms.lean`, check the deliberate regressions with `python3 scripts/mutations.py`, and measure scheduling with `lake exe baseline`.
+
+Distributed PIDs, durable mailboxes, additional OTP restart strategies and preemption within a native handler remain separate design questions. A future parallel scheduler also needs a refinement argument for its ordering of live transitions. [Proof boundary](book/guarantees.md)
