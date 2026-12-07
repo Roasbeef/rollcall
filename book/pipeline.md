@@ -1,6 +1,8 @@
 # Connect a pipeline with fan-out and fan-in
 
-A pipeline can give each stage a narrower job. Here the source chooses where work goes, two workers transform numbers, and the sink combines the answers. Run `lake exe demo pipeline` and expect `sum of squares 13`.
+The room kept a number from one message to the next. Use that same idea for a running total, but give the arithmetic to other actors. We want the sum of the squares of 2 and 3. One actor sends out the two inputs. Two worker actors square a number each. Both send their answers to the actor that owns the total, called the *sink*.
+
+Run `lake exe demo pipeline`. The line `sum of squares 13` tells you that the sink received 4 and 9. The total alone cannot tell you which answer arrived first.
 
 ```text
                   left worker:  2 × 2 = 4
@@ -12,7 +14,11 @@ source (2, 3)                               sink: add each answer
 
 The split is *fan-out*. The two paths back to one sink form *fan-in*. This arrangement also lets the type of data change along the way. A worker receives a number paired with a forwarding address. The sink receives the resulting number.
 
-## Route by the destination's type
+## Follow the number 2
+
+The caller starts the sink before it starts sending numbers. Spawning the sink gives the caller a PID it can put in the first message. The source receives that address along with the two workers' addresses. It now has everything it needs to send 2 on its way.
+
+Watch the message get smaller. On its first trip it carries both 2 and the sink's address, so the worker can compute a result *and* return it. On its second trip the worker already has the destination. The only value the sink needs in its mailbox is 4.
 
 <!-- source: Examples/Pipeline.lean#stages -->
 ```lean
@@ -34,7 +40,14 @@ Try sending `item` to `item.sink` in the worker branch. Lean reports that the si
 
 ## Decide which order matters
 
-The sink adds each arrival to its total. Starting with a total of 10, handling 4 then 9 produces 23. Handling 9 then 4 produces 23 too. The compiled `swap_answers` theorem says the same for any starting total and any two answers. It evaluates two calls to the actual sink handler. Changing that handler to overwrite the total breaks the theorem.
+In your `Playground.lean`, add `import Examples.Pipeline` beside the other import at the top. Try these two expressions at the end of the file.
+
+```lean
+#eval Examples.Pipeline.twoAnswers 10 4 9
+#eval Examples.Pipeline.twoAnswers 10 9 4
+```
+
+Each expression runs the same sink handler twice. The first turn's state becomes the second turn's starting total. Both print `23`. The compiled `swap_answers` theorem says the same for any starting total and any two answers. It evaluates two calls to the actual sink handler. Changing that handler to overwrite the total breaks the theorem.
 
 Order independence covers exchanging the two arrivals. Dropping or duplicating an answer changes the sum. This example sends one item per lane and gives the sink two mailbox slots, enough for both answers even if neither has dispatched. The caller waits for two dispatches before reading the total. If an actor's send is refused, the observer passes that error to the waiting caller.
 

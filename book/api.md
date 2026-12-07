@@ -1,5 +1,7 @@
 # API reference
 
+For a worked example with a single actor, start with [Your first actor](first-actor.md). For a service with external workers, see the [file scanner](worker-pool.md). The tables below give the signatures and outcomes to look up when writing your own program.
+
 Import `RollCall` and open its namespace. The public types are parameterized by a role type `R`. The model uses a lawful Boolean equality and hash for role keys. The examples use the standard instances for `Nat` and `Bool`.
 
 ## Define a protocol
@@ -11,7 +13,7 @@ Import `RollCall` and open its namespace. The public types are parameterized by 
 | `Behavior.on init handle` | Constructs a pure state transition from a handler written in `Turn` do-notation. A behavior can also supply `init` and `step` directly. |
 | `Turn.tell dst event` | Submits a message to the exact PID. The commit observer receives `Output.sent` with the admission result. |
 | `Turn.ask dst build` | Calls the pure builder with the issuing PID and sends the resulting typed event. The receiver's protocol specifies how to reply. |
-| `Turn.request job` | Issues an external job and allocates a fresh ticket. The adapter returns an event to the issuing actor. |
+| `Turn.request job` | Requests an external job. Admission allocates a fresh ticket for the result. A bounded service reports a refused request through `onFull`. |
 | `Turn.after ms event` | Issues a one-shot timer and allocates a separate ticket. Delay is in milliseconds. |
 
 ## Run the scheduler
@@ -43,7 +45,7 @@ The bounded service calls `onFull role pid job` on the scheduler owner when a jo
 | `stale` | The target incarnation is absent or belongs to another runtime. Release adapter resources. |
 | `spent` | The PID is live but the ticket serial is absent. Treat it as an already consumed or unknown completion. |
 
-Plain sends produce the first three outcomes. A ticket has a scope, an owner generation and a serial through its owner PID. Acquire live addresses from the runtime. Their constructors also support model fixtures. They carry identity within a process, and provide no authentication for untrusted wire data.
+Plain sends produce the first three outcomes. A ticket contains its own serial and its owner's PID. The PID carries the scope and generation. Acquire live addresses from the runtime. Their constructors also support model fixtures. They carry identity within a process, and provide no authentication for untrusted wire data.
 
 ## Simulate
 

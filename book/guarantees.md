@@ -1,12 +1,14 @@
 # Guarantees and assumptions
 
-The Lean kernel checks the pure transitions used by the scheduler. The live owner, native compilation, clock, channels, TCP implementation and application adapters form the execution boundary. These layers have different evidence.
+Suppose you want to rely on a stale result leaving the replacement peer alone. Find `World.stale_after_restart` below. Its statement concerns the pure function that attempts to deliver the old ticket after a supervised restart. The kernel checks the argument for every input that meets the theorem's hypotheses. To see how a socket disconnect reaches that function in a running program, follow the [loopback test](live.md).
+
+If you want to rely on a heartbeat arriving within a millisecond, the evidence is different. A benchmark can tell you which delays occurred in one run. A bound for future runs would also need limits on handler time, incoming work, and pauses by the host. Read each claim together with the assumptions in its row.
 
 | Claim | Evidence | Assumptions and extent |
 |---|---|---|
 | A live generation is below the next allocation | `World.live_lt_next` | The directory carries the allocation bound as a proof field. |
 | A supervised crash installs a fresh PID | `World.crash_rebinds`, `World.restart_fresh` | The supplied PID is registered and its live cell is supervised. |
-| A retired PID's completion preserves the entire scheduler world | `World.stale_complete`, `World.stale_after_restart` | Includes pending tickets, mailbox, registry and ready queue. The environment may consume its held result or record the stale outcome. |
+| Calling `World.complete` for a retired PID preserves the entire scheduler world | `World.stale_complete`, `World.stale_after_restart` | Includes pending tickets, mailbox, registry and ready queue. A bounded worker also releases its own reservation through `World.finishJob`. |
 | An immediate duplicate of an admitted result is spent | `World.complete_once` | Applies with an arbitrary second payload and the post-admission world. |
 | A full mailbox preserves a live pending ticket and the whole world | `World.complete_full` | The caller retains the external result. Retry requires a future opportunity for admission. |
 | A bounded service stays within its configured outstanding job limit after any scheduler history | `Input.work_bound_after`, `World.dispatch_job_count`, `World.dispatch_jobs_le` | Each dispatched job output adds one reservation. The native service queues only those outputs. |
@@ -36,4 +38,4 @@ lake test
 lake exe mutations
 ```
 
-Proof statements live in `RollCall/Proofs.lean`. The integration tests exercise runtime scope, monitor shutdown, duplicate completion, bounded admission, a real timer, concurrent producers, held work, and actual loopback sockets. A generated schedule can add evidence for an unanticipated ordering. A universal safety claim belongs in a theorem with its assumptions visible.
+The [scheduler proofs](https://github.com/Roasbeef/rollcall/blob/main/RollCall/Proofs.lean) cover restart and completion. The admission proofs also use declarations in `RollCall/World.lean` and `RollCall/WorkAdmission.lean`. The integration tests exercise runtime scope, monitor shutdown, duplicate completion, bounded admission, a real timer, concurrent producers, held work, and actual loopback sockets. A generated schedule can add evidence for an unanticipated ordering. A universal safety claim belongs in a theorem with its assumptions visible.

@@ -6,13 +6,14 @@
 
 - [Read a turn in Lean](read-lean.md)
 - [Your first actor](first-actor.md)
+- [Pause between sending and handling](mailbox.md)
 - [Prove an application invariant](proofs.md)
 
 # Coordinate work
 
+- [Connect a pipeline with fan-out and fan-in](pipeline.md)
 - [Typed conversations](conversations.md)
 - [Build a file-scanning worker pool](worker-pool.md)
-- [Connect a pipeline with fan-out and fan-in](pipeline.md)
 - [Handle retries and delayed unlocks](coordination.md)
 
 # Reproduce failures

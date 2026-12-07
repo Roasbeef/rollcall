@@ -1,8 +1,10 @@
 # Your first actor
 
-A room has three seats. Several clients may reserve a seat at once. Reading a shared counter, checking its limit, and writing it back as three separate operations would let two clients claim the last seat. Give the room sole ownership of the counter. A handler sees one state and decides its successor in a single turn.
+A room has three seats. Several clients may reserve a seat at once. Reading a shared counter, checking its limit, and writing it back as three separate operations would let two clients claim the last seat. Give the room sole ownership of the counter.
 
-Create `Room.lean` beside `lakefile.toml`, add `import RollCall` and `open RollCall`, then paste the following declaration. The complete example is in `Examples/Seats.lean`.
+Each client puts a request into the room's **mailbox**, the queue of messages waiting for that room. The scheduler takes one message out and runs the room's handler to completion. That execution of the handler is a **turn**.
+
+Start a new file called `Room.lean` beside `lakefile.toml`. Leave `Playground.lean` from the previous exercise available for comparison. Put `import RollCall` and `open RollCall` on separate lines in the new file. Add the following definitions below them. The complete example is in `Examples/Seats.lean`.
 
 <!-- source: Examples/Seats.lean#model -->
 ```lean
@@ -19,15 +21,19 @@ def rooms : Program protocol := fun r => Behavior.on (r := r) 0 fun event => do
   | .release => modify fun occupied => occupied - 1  -- On Nat, 0 - 1 is 0.
 ```
 
-The role is a `Nat`, so room 12 and room 13 have separate state. Every room in this program uses `Nat` for its state, `Event` for its mailbox, and `Empty` for external jobs. A handler can call `get`, `set`, or `modify` to construct the next state. The resulting function is pure. Try evaluating the boundary case in your file.
+Read the declarations in order. `inductive Event` gives a name to the two messages a room accepts. The lines beginning with `|` list the choices. `deriving Repr` lets Lean print a message when you evaluate it.
+
+The protocol specifies which types go together. Its role is a `Nat` because the caller identifies a room by number. The three fields inside `⟨…⟩` say that each room holds a count (`Nat`), accepts a reservation or release (`Event`), and has no external job it can request (`Empty`). Each `fun _ =>` ignores the room number because those types are the same for every room.
+
+The last declaration supplies the behavior for room `r`. `Behavior.on` starts the count at zero. When a message arrives, `match event with` selects the branch for that message. In the reservation branch, `modify` applies a function to the current count and stores the result. The function adds one, then uses `min` to keep the smaller of three and that new value. Try the boundary case in your file.
 
 ```lean
 #eval ((rooms 12).step 3 .reserve).1
 ```
 
-Run `lake env lean Room.lean`. Lean prints `3`. Now trace two requests for the last seat. When room 12 holds two, the first reservation takes the count to three. The next handler starts from three because the runtime committed the first turn before starting the second. Changing the order may change which client got there first, but either order yields three.
+Run `lake env lean Room.lean`. Lean prints `3`. Now trace two requests for the last seat. When room 12 holds two, the first reservation takes the count to three. The next handler starts from three because the runtime committed the first turn before starting the second. Either arrival order yields three. The room stores only the count, so the state cannot identify the client who got there first.
 
-The counter records occupancy, so it cannot identify which client reserved a seat. If the caller needs a reservation confirmation, add a reply address to the event and send a distinct accepted or refused reply from the handler. The admission result alone cannot answer that business question. First, send the original events through a real mailbox.
+To see what a caller can learn from a send, run the original events through a real mailbox.
 
 <!-- source: Examples/Seats.lean#run -->
 ```lean
@@ -43,6 +49,12 @@ def run : IO Nat := do
   finally rt.close
 ```
 
-`spawn` returns a typed PID or `none` if the name is occupied. An `admitted` reply means the input entered the mailbox. The actor decides the business outcome when it handles the event. Four admitted reservations can therefore leave three seats occupied. In this single-client example the owner runs one turn between calls. For an application that needs confirmation of a particular reservation, have the room send an explicit reply, as in [Typed conversations](conversations.md).
+Add the `run` definition above to `Room.lean`. Append `#eval run` and run `lake env lean Room.lean` again. The first `3` comes from the expression you evaluated by hand. The second comes from a live room that handled four messages.
 
-**Try it.** Add five releases and read the state again. Natural-number subtraction stops at zero. Then change the room capacity to four and run the [proof chapter](proofs.md) against your change. The failed theorem will identify the contract your edit changed.
+Follow the first call in the `try` block. `rt.spawn 12` starts room 12 and returns its process ID (PID), the address of this particular running room. The return type is an `Option`. The pattern `some room` binds that address to the name `room`. The alternative after `|` handles `none`, which means someone already opened room 12. The `finally` block closes the runtime when the caller returns or raises an error.
+
+An `admitted` reply means the input entered the mailbox. The actor decides the business outcome when it handles the event. Four admitted reservations can therefore leave three seats occupied. In this single-client example the owner runs one turn between calls. For an application that needs confirmation of a particular reservation, have the room send an explicit reply, as in [Typed conversations](conversations.md).
+
+**Try it.** Send five releases after the four reservations, before `rt.state`. Predict the result of `#eval run`. The fifth release leaves zero seats occupied because natural-number subtraction stops at zero. Remove the extra sends to return to the original example.
+
+What would you find in the room immediately after a successful send, before its handler gets a turn? [Pause between sending and handling](mailbox.md) lets you inspect both moments.

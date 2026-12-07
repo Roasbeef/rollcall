@@ -1,21 +1,38 @@
 # Record, replay, and shrink
 
-A seed selects choices from a particular generator. Changing how you enumerate choices can change the meaning of a seed. A stored history records the actions themselves, including inputs, generations, and ticket serials.
+Suppose a test fails only when A's validation finishes after B starts. Running the test again might give the worker a different amount of time. Record when A crashed, when B issued its job, and which ticket returned first. The simulator can make each of those choices explicitly. No one has to disconnect a socket at precisely the right moment.
+
+## Replay a schedule you already understand
 
 ```sh
-lake exe demo explore 42 7 64 /tmp/rollcall-trace.json
-lake exe demo replay /tmp/rollcall-trace.json
 lake exe demo record-reconnect /tmp/rollcall-reconnect.json
 lake exe demo replay /tmp/rollcall-reconnect.json
 ```
 
-The first two numbers select scheduling and protocol data independently. The third caps the number of choices. Replay of the first file ends with `replayed 64 choices`. Open the JSON. The sequence can include a stop, a stale release, a virtual clock advance, or a dispatch that removes an old ready token. When an action becomes impossible, replay reports the zero-based step and the reason.
+The first command writes the ten actions from the reconnect example. Open the JSON file and read its last three entries. They release generation 0's serial 0, release generation 1's serial 0, then run one turn. The first release produces `stale`. The second admits B's result, and the turn runs B's handler. The replay ends with `replayed 10 choices`.
+
+Try removing the final `"turn"` from a copy of the file, together with the comma before it, and replay that copy. Both releases still appear in the output. The dispatch of the validated event disappears. You reproduced the moment between admission and handling that you inspected in the room's mailbox.
+
+## Explore a schedule you did not choose by hand
+
+```sh
+lake exe demo explore 42 7 64 /tmp/rollcall-trace.json
+lake exe demo replay /tmp/rollcall-trace.json
+```
+
+A seed is a number that lets the generator repeat its choices. Here 42 selects scheduling choices, and 7 selects data for messages. The last argument before the path, 64, caps the number of choices. Replay of this file ends with `replayed 64 choices`.
+
+Open the JSON. The sequence can include a stop, a stale release, a virtual clock advance, or a dispatch that removes an old ready token. When an action becomes impossible, replay reports the zero-based step and the reason.
+
+Two versions of a generator might list the available choices in different orders. The same seed could then pick a different action. Keeping the actual actions in the file lets you replay the original sequence after such a change.
 
 The library accepts your own action type. Define the initial state, a stable list of enabled actions for each state, and an application function returning `Except String State`. `generate` retains the choice that caused a failure. `replay` only needs the initial state, application function and saved choices. Derive `Lean.ToJson` and `Lean.FromJson` on actions to use the built-in codec. Keep any new input that can influence a handler in the recorded action.
 
 ## Replay a live run
 
-Both `Runtime.start` and `Service.start` take an optional `record` callback. It receives a typed `Frame` on the owner for each scheduler transition. Record into an array for a bounded test. Each frame contains the actual input plus its receipt, including admitted, full or stale sends and the generation that dispatched. Timer firings are recorded as ticketed completions. Pure inspection calls leave the world unchanged and have no frame.
+In the simulator you supplied the order of events. With live workers the order is something you discover. A *frame* records the input the scheduler processed and the receipt it returned. For example, a send frame contains the target, the message, and whether the mailbox admitted it. Replaying the input lets you check the receipt against a fresh world.
+
+Both `Runtime.start` and `Service.start` take an optional `record` callback. The callback receives frames in order on the owner thread. In the loopback test it appends each one to an array. A dispatch receipt records which generation ran. Timer firings appear as ticketed completions. Inspecting an actor's state leaves the world unchanged and adds no frame.
 
 Call `replayFrames` with an empty world carrying the original runtime scope, mailbox capacity, and `workLimit` (`some n` for bounded admission). A bounded service records `Input.finishJob` for its worker results. Replay can therefore distinguish the worker returning a reservation from a plain completion or timer firing. It reconstructs pool refusals when replaying dispatch. The TCP test compares the replayed state and outputs with the live observations, then alters a receipt and requires rejection at frame zero. The peer demo's JSON files encode its protocol-specific exploration choices.
 
