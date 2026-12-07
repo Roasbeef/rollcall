@@ -2,6 +2,14 @@
 
 Roll Call is a local actor runtime for Lean. A protocol author writes a pure function that handles one event and describes what to do next. The same function runs behind a TCP connection, in a simulator where you choose which event happens next, and in a Lean theorem about every reachable actor state. The project uses Lean 4.36.0 and its standard library.
 
+## Why verify a concurrent protocol?
+
+Suppose a network daemon validates a batch in a worker while its peer reconnects. Safe Rust can move the result through a bounded Tokio channel without a data race. The compiler still has no reason to ask whether the peer receiving that result owns the request that produced it. A late success can corrupt a cursor just as surely as a late debit can charge an account twice. Those are rules of the application. Roll Call lets you state one of those rules about the code that actually handles the message, then have Lean check it for every scheduler history covered by the theorem. [Reconnect example](Examples/Races.lean) · [Retrying a credit](Examples/Retry.lean)
+
+You can start much smaller than a proof. Choose when the peer drops its connection, release the old worker, and inspect the replacement. Save the ordering that failed. Once you know what must survive, prove that property and keep the trace as a regression. The TCP implementation can record the same scheduler inputs and receipts. Replaying those frames gives the native adapter a reference answer. A service written in Rust or Go could use that interface as a differential test oracle too, provided it translates its observations into the same protocol inputs. [Replay and shrinking](book/replay.md) · [Searching small schedules](book/exploration.md)
+
+This design suits control planes, protocol daemons, and orchestration, where a single bad transition matters even when most elapsed time is spent waiting for IO. Each actor owns its logical state. Lean can share immutable values and reuse uniquely owned storage through reference counting, so sending a value need not deep-copy its contents. Each turn still occupies one owner until the handler returns. A latency-sensitive deployment needs measurements for its own handler costs, sockets, and adapters. [Lean's runtime model](https://lean-lang.org/doc/reference/latest/Run-Time-Code/) · [Scheduling measurements](book/scheduling.md)
+
 ## Why an actor needs more than a name
 
 A peer asks a worker to validate request 7, then disconnects. Its supervisor starts a replacement under the same name. The replacement also issues request 7. When the old worker finishes, its result has the right Lean type, peer name, and request number. Delivering it to the current peer would advance the wrong cursor.
@@ -69,6 +77,13 @@ Run `lake exe demo watch`. The old address returns `stale`. The new one returns 
 
 | Command after `lake exe demo` | Question the example answers |
 |---|---|
+| `supervision` | Which siblings restart with a failed child, and what happens when a supervisor exhausts its budget? |
+| `command-limit` | What survives when a handler tries to emit more commands than a turn permits? |
+| `search` | What is the shortest explored schedule that leaves a caller waiting? Replay the witness and compare it with the successful ordering. |
+| `delivery` | How can producer B’s message arrive first while producer A’s two messages retain their order? |
+| `scoped-call` | Can a delayed reply satisfy a newer call to the same live actor? |
+| `composed` | Can a room keep its occupancy proof while an independent calculation yields between slices? |
+| `cancellation` | How does a worker notice that the actor waiting on its next page has retired? |
 | `worker-pool README.md lean-toolchain` | How can four workers inspect files while one collector handles errors, repeated paths, and shutdown? |
 | `worker-pool-full` | What happens when three files compete for two slots? The caller sees the third path refused, waits for space, then retries it. |
 | `pipeline` | How can two worker actors feed one sink? Lean checks the type at each stage and proves swapping the two answers preserves the sum. |
@@ -76,16 +91,16 @@ Run `lake exe demo watch`. The old address returns `stale`. The new one returns 
 | `permit` | Can a delayed unlock release the same client's newer grant? The release must match both the client and grant number. |
 | `fan-in` | What if the second job finishes first? Two workers return 9 then 4 to a coordinator with a different mailbox type. |
 | `deadline` | What if a request times out but the actor stays alive? The old result can still enter its mailbox. An application attempt number keeps it from completing the retry. |
-| `backpressure` | Who owns a result when its destination is full? The worker can retry the same ticket. Successful admission consumes it, and an immediate duplicate reports `spent`. |
+| `backpressure` | How does a hand-written adapter using ordinary mailbox admission handle a full destination? It can retry the same ticket. Successful admission consumes it, and an immediate duplicate reports `spent`. |
 | `explore 42 7 64 /tmp/rc.json` followed by `replay /tmp/rc.json` | Can another run reproduce the ordering? Replay reads the recorded inputs, including the target generations, independently of how the generator now selects them. |
 
 Each [worked example](Examples/README.md) explains the code beside the declarations that Lake compiles. If you're learning Lean, start by [evaluating a single turn](book/read-lean.md), then [pause with one reservation in the mailbox](book/mailbox.md). The [book](book/SUMMARY.md) follows that room into its first proof before introducing workers, retries, and live connections.
 
 ## Does each actor get a thread?
 
-One dedicated scheduler thread per runtime runs turns for many actors. A ready actor handles one message and goes to the back of the queue if it has more work. Each turn runs to completion. Roll Call borrows one-for-one restart and monitors from Erlang/OTP. It has no BEAM-style reduction budget or preemption within a handler. A managed service adds a fixed number of dedicated worker threads for external jobs. [Actors, threads, and OTP](book/execution.md) · [Architecture and runtime priorities](docs/architecture.md#where-to-improve-the-runtime)
+One dedicated owner runs turns for many actors in round-robin order. A turn runs to completion. The owner schedules messages cooperatively, without BEAM reductions, mid-turn preemption, or M:N thread scheduling. A managed service adds worker threads for blocking IO. Public observers run separately, and long calculations can yield through an explicit continuation. The pure scheduler also supports restart budgets, supervision trees, incarnation-bound monitors, and scoped calls. [Execution model](book/execution.md) · [Supervision](book/supervision.md) · [Cooperative slices](book/composition.md)
 
-To bound outstanding adapter work across a service, pass `(admission := .bounded limit onFull)` to `Service.start`. One slot follows each admitted job through the queue, execution, and delivery to its actor's mailbox. Lean proves that a dispatch reserves exactly one slot per published job and that every scheduler history stays within the configured limit. The file scanner uses a limit of four by default. [Worker pool walkthrough](book/worker-pool.md) · [Bounded work admission](docs/architecture.md#bounded-work-admission)
+A bounded service takes a limit and a pure function that maps refused jobs to an event for the issuing actor. When a job is admitted, the scheduler reserves its path back to the actor. Even if external senders fill the mailbox, a live pending result joins the FIFO behind messages already admitted. Lean checks the service-wide work bound and the completion receipt. The file scanner demonstrates what a caller sees when the third file competes for two slots. [Worker pool walkthrough](book/worker-pool.md) · [Guarantees and assumptions](book/guarantees.md)
 
 ## Build and verify
 

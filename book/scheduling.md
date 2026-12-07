@@ -10,7 +10,7 @@ lake exe baseline
 
 On Linux, the first pair of readings shows resident set size (RSS), the memory the process has in RAM. The benchmark takes the second reading after it starts 2,000 actors and leaves them idle. The difference includes the runtime's tables and the allocator as well as the actor cells.
 
-The next three lines measure delay under load. For each heartbeat, the caller records the time immediately before sending. The scheduler records the time once it has dispatched that heartbeat. Only then does the caller send another. The benchmark collects 200 individual delays for each workload.
+The next three lines measure delay under load. For each heartbeat, the caller records the time immediately before sending. The observer task records the time when it processes the dispatch output. The sample includes any delay from the committed turn to its observation. Only then does the caller send another. The benchmark collects 200 individual delays for each workload.
 
 | Workload | Mailbox | Work per load turn |
 |---|---|---|
@@ -20,9 +20,9 @@ The next three lines measure delay under load. For each heartbeat, the caller re
 
 ## Read one result
 
-Sort the 200 delays from shortest to longest. In this benchmark the 100th is the reported p50, or median, and the 198th is the p99, or 99th percentile. A printed p99 of 185 microseconds means that at least 198 of the 200 heartbeats were dispatched within 185 microseconds of submission. The last two may have waited longer.
+Sort the 200 delays from shortest to longest. In this benchmark the 100th is the reported p50, or median, and the 198th is the p99, or 99th percentile. A printed p99 of 185 microseconds means that at least 198 of the 200 heartbeats were observed within 185 microseconds of submission. The last two may have waited longer.
 
-In one recorded run, p99 was 25 microseconds under the mailbox flood, 1,848 under the heavy turn, and 185 with chunks. The flood left many messages waiting, but the scheduler could run the heartbeat after a short turn. During the heavy turn it had to wait for the calculation to finish. Splitting the calculation gave it more chances to run. Your timings will depend on the machine and its other work. [Recorded run and configuration](https://github.com/Roasbeef/rollcall/blob/main/docs/baseline.md)
+In an earlier run that timestamped dispatch on the scheduler owner, p99 was 25 microseconds under the mailbox flood, 1,848 under the heavy turn, and 185 with chunks. The flood left many messages waiting, but the scheduler could run the heartbeat after a short turn. During the heavy turn it had to wait for the calculation to finish. Splitting the calculation gave it more chances to run. Your timings will depend on the machine and its other work. [Recorded run and configuration](https://github.com/Roasbeef/rollcall/blob/main/docs/baseline.md)
 
 The benchmark checks that 64 short chunks produce the same arithmetic result as one heavy turn. The elapsed time printed for a workload covers the collection of 200 heartbeat samples while the load continues. To compare how quickly the two designs finish a given job, you would also have to fix the total amount of work and time it to completion.
 

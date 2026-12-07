@@ -1,6 +1,6 @@
 # Roll Call wiki
 
-Roll Call is a local supervised actor runtime for Lean 4.36.0. The reconnect trace now runs in the reference model and over TCP. If you're learning Lean, start with the [room tutorial](../book/index.md). To follow a message through the implementation, read the [current architecture](../docs/architecture.md).
+Roll Call is a local supervised actor runtime for Lean 4.36.0. The reconnect trace runs both in the model and over TCP. The book also follows a message across an [explicit delivery boundary](../book/delivery.md) and a crash through a [supervision tree](../book/supervision.md). If you're learning Lean, start with the [room tutorial](../book/index.md). To follow a message through the implementation, read the [current architecture](../docs/architecture.md).
 
 | Page | Question it answers |
 |---|---|

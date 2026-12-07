@@ -31,7 +31,9 @@ In the second demo request 7 already has a worker. While that worker computes he
 
 You can work out who owns the result after each step. At `full`, the actor has a pending serial and the worker still has the computed height. After `admitted`, the serial is gone and the mailbox holds the validation event. Only after dispatch can the cursor change. Repeating expensive validation on `full` wastes work and could read a different input. Retry the computed event with its original ticket.
 
-A raw adapter owns the retry after `full`. The managed service retries an already-computed result. Its worker stays occupied until admission, retirement, or shutdown. A fire-and-forget actor-to-actor tell reports its admission through `Output.sent`. Design an acknowledgment, retry policy, or application-level limit if a particular message must reach its destination.
+The peer demo uses `Simulation.releaseRaw`, which models a host retaining its computed result on `full`. A managed worker reports through `World.finishJob`. Its result enters a live issuer's FIFO through reserved return admission even when ordinary sends would be full. Actors can use `Turn.tellChecked` to receive a typed admission receipt for a message.
+
+For an actor-to-actor request with one acceptable answer, use `Turn.call` and its deadline. A replacement call spends the old reference even if the old answer is already travelling back. Run `lake exe demo scoped-call` to see this ordering without an application attempt counter. [Calls and timers](calls-and-timers.md)
 
 ## Change only the order of delivery
 

@@ -28,6 +28,7 @@ returns one `finished` carrying a path and either an error string or a byte coun
 -- ANCHOR: protocol
 inductive Event where
   | scan (paths : List FilePath)
+  | refused (paths : List FilePath)  -- Admission returns every unstarted path in one event.
   | finished (path : FilePath) (result : Except String Nat)
 
 abbrev Results := Array (FilePath × Except String Nat)
@@ -52,6 +53,9 @@ def collector : Program files := fun _ => Behavior.on #[] fun
   | .scan paths => do
     -- The owner considers these requests in order. Only admitted jobs reach workers.
     for path in paths do Turn.request path
+  | .refused _ =>
+    -- The caller waits for this event before retrying. Only completed lookups enter Results.
+    pure ()
   | .finished path result =>
     -- Append in the order replies reach this collector.
     modify fun results => results.push (path, result)
@@ -62,15 +66,14 @@ def collector : Program files := fun _ => Behavior.on #[] fun
 
 The service gives each admitted job a ticket addressed to the collector.
 Four workers can perform IO. A separate limit covers queued and running jobs
-and results awaiting delivery, across all actors in this service.
+across all actors in this service. Each admitted job also reserves space for its reply.
 `let info ← path.metadata` performs the IO action and binds its result to
 `info`. If the call throws, `onError` builds a reply for that same path.
-If the mailbox is full, the service retries delivery with the computed reply.
+A live worker appends its reply once, even if ordinary messages fill the mailbox.
 -/
 
 -- ANCHOR: service
-def startPool (limit : Nat) (onFull : FilePath → BaseIO Unit)
-    (observe : Output files → BaseIO Unit) : IO (Service collector) :=
+def startPool (limit : Nat) (observe : Output files → BaseIO Unit) : IO (Service collector) :=
   Service.start collector
     (run := fun _ path => do
       let info ← path.metadata  -- The worker can block here while the collector keeps running.
@@ -78,8 +81,8 @@ def startPool (limit : Nat) (onFull : FilePath → BaseIO Unit)
     -- A failed lookup still owes the caller one completion.
     (onError := fun _ path err => .finished path (.error err.toString))
     (workers := 4)
-    -- Refused paths never reach path.metadata. Report them without blocking the owner.
-    (admission := .bounded limit fun _ _ path => onFull path)
+    -- Build one message for this collector. Refused paths never reach path.metadata.
+    (admission := .bounded limit fun _ paths => .refused paths)
     (observe := observe)
 -- ANCHOR_END: service
 
@@ -103,15 +106,19 @@ def scan (paths : List FilePath) (limit := 4) (batchSize := limit)
     (onFull : FilePath → IO Unit := fun _ => pure ()) : IO Results := do
   if limit == 0 || batchSize == 0 then throw (IO.userError "scanner needs a positive limit and batch size")
   let notices : Std.Channel Notice ← Std.Channel.new
-  let pool ← startPool limit (fun path => discard <| notices.trySend (.full path)) fun out => do
-    -- Only dispatch confirms that the collector has appended this result.
-    if let .dispatched _ _ (.finished ..) := out then
-      discard <| notices.trySend .finished
+  let pool ← startPool limit fun out => do
+    -- The observer runs outside the owner and reports only committed collector turns.
+    match out with
+    | .dispatched _ _ (.finished ..) => discard <| notices.trySend .finished
+    | .dispatched _ _ (.refused paths) =>
+      for path in paths do discard <| notices.trySend (.full path)
+    | _ => pure ()
   try
     let some pid ← pool.runtime.spawn () | throw (IO.userError "collector already running")
     let mut waiting := paths
     while !waiting.isEmpty do
-      let (batch, rest) := waiting.splitAt batchSize
+      -- Each path emits one command. Keep every submitted batch within the turn budget.
+      let (batch, rest) := waiting.splitAt (min batchSize defaultCommandLimit)
       unless (← pool.runtime.send pid (.scan batch)) == .admitted do
         throw (IO.userError "collector mailbox refused the batch")
       let mut retry := []

@@ -18,6 +18,13 @@ Open an example in a Lean editor and start at the first `/-!` block for the prob
 | [Loopback.lean](Loopback.lean) | How can two real sockets reproduce the same order as the simulator? | `lake exe demo loopback` |
 | [Benchmark.lean](Benchmark.lean) | How long does a heartbeat wait behind a CPU-heavy turn? | `lake exe baseline` on Linux |
 | [TraceCLI.lean](TraceCLI.lean) | How do you save, replay, and shorten a failing trace? | `lake exe demo replay /tmp/rc.json` after recording it |
+| [Supervision.lean](Supervision.lean) | Why do siblings restart together, and when do they stop? | `lake exe demo supervision` |
+| [Exploration.lean](Exploration.lean) | Which short history strands a caller? Replay it and prove a shared admission bound. | `lake exe demo search` |
+| [CommandLimit.lean](CommandLimit.lean) | Can half of a three-command batch escape when the turn quota is two? | `lake exe demo command-limit` |
+| [Composed.lean](Composed.lean) | How does a room keep its invariant beside a calculation that yields? | `lake exe demo composed` |
+| [Cancellation.lean](Cancellation.lean) | When does a retired client’s worker stop scanning pages? | `lake exe demo cancellation` |
+| [Delivery.lean](Delivery.lean) | Can a receiver see 3, 1, 2 while preserving order within each producer route? | `lake exe demo delivery` |
+| [ScopedCall.lean](ScopedCall.lean) | Can a late reply complete a replacement call in the same incarnation? | `lake exe demo scoped-call` |
 | [Main.lean](Main.lean) | How does Lake route a command to the right demo? | `lake exe demo seats` |
 
 For guided exercises and expected results, open [The Roll Call Book](../book/SUMMARY.md).

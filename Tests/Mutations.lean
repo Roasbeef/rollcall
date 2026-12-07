@@ -55,15 +55,33 @@ private def check (root tmp : FilePath) (m : Mutation) : IO Unit := do
   for name in ["lakefile.toml", "lake-manifest.json", "lean-toolchain", "RollCall.lean"] do
     Lake.copyFile (root / name) (dir / name)
   let world := dir / "RollCall" / "World.lean"
+  -- Keep independent transport proofs available while compiling the broken transition.
+  -- The law and the executable trace both call the same modified copy of World.complete.
+  let model ← IO.FS.readFile world
+  let [_, body] := model.splitOn "def complete (" | throw <| IO.userError "missing World.complete"
+  let definition := "def complete (" ++ (body.splitOn "\n\n").head!
   let site := "match w.inspect t.owner with\n  | none => (w, .stale)"
-  let changed ← replaceOnce (← IO.FS.readFile world) site
+  let changed ← replaceOnce definition site
     ("match w.inspect t.owner with\n  | none => " ++ m.staleBranch)
-  IO.FS.writeFile world changed
-  discard <| lake dir #["build", "RollCall.Proofs"] (some "error: RollCall/Proofs.lean:")
+  let candidate ← replaceOnce changed "def complete (" "def candidateComplete ("
+  IO.FS.writeFile world (← replaceOnce model definition (definition ++ "\n\n" ++ candidate))
 
-  -- Compile the executable semantics independently of the deliberately rejected proof.
-  let exports := dir / "RollCall.lean"
-  IO.FS.writeFile exports (← replaceOnce (← IO.FS.readFile exports) "import RollCall.Proofs\n" "")
+  let proofs ← IO.FS.readFile (dir / "RollCall" / "Proofs.lean")
+  let [_, afterName] := proofs.splitOn "theorem stale_complete " | throw <| IO.userError "missing stale_complete"
+  let law := "theorem checkCandidate " ++ (afterName.splitOn "\n\n").head!
+  let header := "import RollCall.World\nnamespace RollCall.World\n" ++
+    "variable {R : Type} [BEq R] [Hashable R] [LawfulBEq R] [LawfulHashable R]\n" ++
+    "variable {p : Protocol R} {prog : Program p} {w : World prog} {r : R}\n"
+  discard <| lake dir #["build", "RollCall.World"]
+  let testLaw := dir / "WitnessProof.lean"
+  IO.FS.writeFile testLaw (header ++ law ++ "\nend RollCall.World\n")
+  discard <| lake dir #["env", "lean", "WitnessProof.lean"]
+  IO.FS.writeFile testLaw (header ++ law.replace "complete" "candidateComplete" ++ "\nend RollCall.World\n")
+  discard <| lake dir #["env", "lean", "WitnessProof.lean"] (some "unsolved goals")
+
+  let driver := dir / "RollCall" / "Simulation.lean"
+  IO.FS.writeFile driver (← replaceOnce (← IO.FS.readFile driver) "s.world.complete ticket event"
+    "s.world.candidateComplete ticket event")
   discard <| lake dir #["build", "Examples.TraceCLI"]
   IO.FS.writeFile (dir / "Witness.lean") "import Examples.TraceCLI\ndef main := Examples.TraceCLI.run\n"
   let witness := #["env", "lean", "--run", "Witness.lean"]
