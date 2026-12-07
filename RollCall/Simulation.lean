@@ -25,24 +25,60 @@ namespace Simulation
 variable {R : Type} [BEq R] [Hashable R] [LawfulBEq R] [LawfulHashable R]
 variable {p : Protocol R} {prog : Program p}
 
-def dispatch (s : Simulation prog) : Simulation prog × List (Output p) := Id.run do
-  let (world, outputs) := s.world.dispatch
+/-- Keep interpreter alarms synchronized after a lifecycle transition or a consumed call. -/
+def withWorld (s : Simulation prog) (world : World prog) : Simulation prog :=
+  { s with world, timers := s.timers.filter (fun alarm => world.timerActive alarm.ticket) }
+
+private def collect (s : Simulation prog) (world : World prog) (outputs : List (Output p)) :
+    Simulation prog × List (Output p) := Id.run do
   let mut next := { s with world }
   for o in outputs do
     match o with
     | .job r t work => next := { next with jobs := next.jobs ++ [⟨r, t, work⟩] }
     | .timer r t ms e => next := { next with timers := next.timers ++ [⟨r, t, s.now + ms, e⟩] }
     | _ => pure ()
-  return (next, outputs)
+  return (next.withWorld world, outputs)
 
-/-- Release a held adapter result. A full mailbox leaves the environment holding the result. -/
+def dispatch (s : Simulation prog) : Simulation prog × List (Output p) :=
+  let (w, out) := s.world.dispatch
+  collect s w out
+
+def emitTurn (s : Simulation prog) : Simulation prog × List (Output p) :=
+  let (w, out) := s.world.emitTurn
+  collect s w out
+
+def deliver (s : Simulation prog) (source destination : Address R) :
+    Except String (Simulation prog × List (Output p)) := do
+  let (w, result, outs) := s.world.deliver source destination
+  unless result.isSome do throw "no in-flight envelope for the selected route"
+  return collect s w outs
+
+/-- A held job has reserved return space. Each release settles the adapter entry. -/
 def release (s : Simulation prog) {r : R} (ticket : Ticket r) (event : p.Event r) :
     Except String (Simulation prog × Delivery) := do
   let matchesTicket := fun (j : Held p) => j.ticket.workKey == ticket.workKey
   unless s.jobs.any matchesTicket do throw "ticket is not held by the adapter"
   let (world, d) := s.world.finishJob ticket event
+  let jobs := s.jobs.filter (fun j => !matchesTicket j)
+  return ({ s.withWorld world with jobs }, d)
+
+/-- A hand-written adapter using ordinary mailbox credit keeps its result on a full receipt. -/
+def releaseRaw (s : Simulation prog) {r : R} (ticket : Ticket r) (event : p.Event r) :
+    Except String (Simulation prog × Delivery) := do
+  let matchesTicket := fun (j : Held p) => j.ticket.workKey == ticket.workKey
+  unless s.jobs.any matchesTicket do throw "ticket is not held by the adapter"
+  let (world, d) := s.world.complete ticket event
   let jobs := if d == .full then s.jobs else s.jobs.filter (fun j => !matchesTicket j)
-  return ({ s with world, jobs }, d)
+  return ({ s.withWorld world with jobs }, d)
+
+/-- Drive the same supervision decision with virtual time. -/
+def crash (s : Simulation prog) {r : R} (pid : Pid r) : Simulation prog × List (Output p) :=
+  let (world, outputs) := s.world.crashAt pid s.now
+  (s.withWorld world, outputs)
+
+def startForest (s : Simulation prog) (specs : List (ChildSpec R)) : Simulation prog × Bool :=
+  let (world, ok) := s.world.startForest specs
+  (s.withWorld world, ok)
 
 def advance (s : Simulation prog) (ms : Nat) : Simulation prog := { s with now := s.now + ms }
 

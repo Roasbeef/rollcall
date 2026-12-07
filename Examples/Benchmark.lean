@@ -61,7 +61,7 @@ private def measure (label : String) (depth rounds count : Nat) : IO Unit := do
   let started ← IO.Promise.new
   let rt ← Runtime.start actors 128 fun out => do
     match out with
-    -- Stamp the heartbeat on the owner so waking the caller adds no time to this sample.
+    -- Stamp the output on the observer task. The sample includes callback queue delay.
     | .dispatched _ _ .heartbeat => discard <| pulses.trySend (← IO.monoNanosNow)
     | .dispatched _ _ (.work ..) => started.resolve ()
     | _ => pure ()

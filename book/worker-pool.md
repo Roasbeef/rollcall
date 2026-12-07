@@ -18,6 +18,7 @@ A file may disappear between submission and the filesystem call. If a worker sil
 ```lean
 inductive Event where
   | scan (paths : List FilePath)
+  | refused (paths : List FilePath)  -- Admission returns every unstarted path in one event.
   | finished (path : FilePath) (result : Except String Nat)
 
 abbrev Results := Array (FilePath × Except String Nat)
@@ -38,6 +39,9 @@ def collector : Program files := fun _ => Behavior.on #[] fun
   | .scan paths => do
     -- The owner considers these requests in order. Only admitted jobs reach workers.
     for path in paths do Turn.request path
+  | .refused _ =>
+    -- The caller waits for this event before retrying. Only completed lookups enter Results.
+    pure ()
   | .finished path result =>
     -- Append in the order replies reach this collector.
     modify fun results => results.push (path, result)
@@ -51,8 +55,7 @@ Follow a single path, `lean-toolchain`. The collector receives a scan message, e
 
 <!-- source: Examples/WorkerPool.lean#service -->
 ```lean
-def startPool (limit : Nat) (onFull : FilePath → BaseIO Unit)
-    (observe : Output files → BaseIO Unit) : IO (Service collector) :=
+def startPool (limit : Nat) (observe : Output files → BaseIO Unit) : IO (Service collector) :=
   Service.start collector
     (run := fun _ path => do
       let info ← path.metadata  -- The worker can block here while the collector keeps running.
@@ -60,12 +63,12 @@ def startPool (limit : Nat) (onFull : FilePath → BaseIO Unit)
     -- A failed lookup still owes the caller one completion.
     (onError := fun _ path err => .finished path (.error err.toString))
     (workers := 4)
-    -- Refused paths never reach path.metadata. Report them without blocking the owner.
-    (admission := .bounded limit fun _ _ path => onFull path)
+    -- Build one message for this collector. Refused paths never reach path.metadata.
+    (admission := .bounded limit fun _ paths => .refused paths)
     (observe := observe)
 ```
 
-`run` is the adapter, the function that performs an external job. The service can run four calls to `path.metadata` concurrently. Its ticket ties each reply to the actor that issued the job. If the mailbox is full, the worker retains its computed reply and retries delivery. Looking up the file again on a retry could produce a different size.
+`run` is the adapter, the function that performs an external job. The service can run four calls to `path.metadata` concurrently. Its ticket ties each reply to the actor that issued the job. Each admitted job reserves room for its reply. The worker can append a result to its live collector's mailbox even if a new scan arrived first. The collector processes the older scan first, then that result.
 
 ## Fill the pool on purpose
 
@@ -76,11 +79,13 @@ Offering three files to a pool with two slots
 pool full: RollCall.lean will be retried after this batch
 ```
 
-The first two requests each reserve a slot. The third produces `Output.jobFull` with the collector's PID and the refused path. It allocates no ticket and runs no filesystem call. The service calls its `onFull` callback on the scheduler thread. The callback places the refused path in a channel, a queue that passes values between threads, and returns immediately. The program reading the channel can print the path and wait for the two admitted results. It then sends a new request for the third file.
+The first two requests each reserve a slot. The third produces `Output.jobFull` with the collector's PID and the refused path. The scheduler allocates tickets only for the two admitted requests. It gathers the refused paths from this turn and calls the pure function `fun _ paths => .refused paths`. The collector receives the resulting event through its mailbox. Replay makes the same decision with the same limit and function.
 
-Waiting inside the service callback would prevent the scheduler from processing the completions that free those slots. Sending a notice lets the scheduler continue while the caller waits.
+The caller learns which paths to retry when the observer sees the collector dispatch that event. The observer passes one notice per path through a channel, a queue shared with the caller. After receiving the two completion notices as well, the caller submits the third path again.
 
-A slot stays occupied while the job is queued, while its worker runs, and while its result waits to enter a full mailbox. All actors share the same limit. Retiring an actor cannot stop its filesystem call, so its job retains the slot until the worker reports back. A stale result then frees that job's slot.
+Two limits matter while a worker is busy. Across the service, a slot stays occupied until the worker reports back or an unstarted job is removed after retirement. At the collector, a reply reservation lasts until the collector dispatches the result. Otherwise a stream of new scans could occupy every newly freed mailbox slot and leave a finished worker unable to return. The theorem `World.finishJob_admitted` covers a live, pending job with this reservation, even if the mailbox is full.
+
+A crash discards the old mailbox. Work already running can finish against its old ticket, and its result cannot enter the replacement.
 
 Lean checks both sides of the accounting. `World.dispatch_job_count` shows that a turn increases the outstanding count by exactly the number of job outputs it publishes. `Input.work_bound_after` shows that the count stays within the original limit after any sequence of scheduler inputs. A zero limit refuses every job and still allows ordinary messages and timers. The scanner needs a positive limit to make progress on retries. [Guarantees and assumptions](guarantees.md)
 
@@ -97,15 +102,19 @@ def scan (paths : List FilePath) (limit := 4) (batchSize := limit)
     (onFull : FilePath → IO Unit := fun _ => pure ()) : IO Results := do
   if limit == 0 || batchSize == 0 then throw (IO.userError "scanner needs a positive limit and batch size")
   let notices : Std.Channel Notice ← Std.Channel.new
-  let pool ← startPool limit (fun path => discard <| notices.trySend (.full path)) fun out => do
-    -- Only dispatch confirms that the collector has appended this result.
-    if let .dispatched _ _ (.finished ..) := out then
-      discard <| notices.trySend .finished
+  let pool ← startPool limit fun out => do
+    -- The observer runs outside the owner and reports only committed collector turns.
+    match out with
+    | .dispatched _ _ (.finished ..) => discard <| notices.trySend .finished
+    | .dispatched _ _ (.refused paths) =>
+      for path in paths do discard <| notices.trySend (.full path)
+    | _ => pure ()
   try
     let some pid ← pool.runtime.spawn () | throw (IO.userError "collector already running")
     let mut waiting := paths
     while !waiting.isEmpty do
-      let (batch, rest) := waiting.splitAt batchSize
+      -- Each path emits one command. Keep every submitted batch within the turn budget.
+      let (batch, rest) := waiting.splitAt (min batchSize defaultCommandLimit)
       unless (← pool.runtime.send pid (.scan batch)) == .admitted do
         throw (IO.userError "collector mailbox refused the batch")
       let mut retry := []

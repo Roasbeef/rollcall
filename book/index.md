@@ -6,6 +6,16 @@ Give the room its own count and have the clients send it requests. The room hand
 
 You can start here if you know how to call a function and run a command in a terminal. The first exercise uses Lean to evaluate one reservation. You will use the same room to inspect a message waiting for a turn and to prove that every turn leaves at most three seats occupied.
 
+## Which seat did we promise?
+
+Imagine writing the room with a mutex in Rust. Each client takes the lock to read the count, lets it go while arranging payment, then takes it again to confirm the seat. Every access to memory is synchronized. Two clients can still pay for the same seat. To prevent that, you need to decide which single operation claims a seat and what cancellation can undo.
+
+In the first chapters you will run a turn by hand, inspect its mailbox, and prove that the room's count stays within capacity. That proof takes two facts about your handler. The scheduler supplies the reasoning about all the times it might run. Later you will follow work that escapes a single turn. A worker might finish after a reconnect. A caller might spend its last mailbox slot before its reply arrives. You will choose one troublesome ordering, see it fail, then learn when a small search or a proof across several actors can answer the larger question. [First proof](proofs.md) · [Search a protocol](exploration.md)
+
+If you use a coding assistant to draft a proof, try changing the handler after Lean accepts it. Remove the capacity check and build again. The failed obligation tells you exactly which claim the new handler can no longer support. Reading that claim is useful even when someone else wrote the proof.
+
+The native boundary matters here. A filesystem read, socket, or thread can behave in ways a pure Lean function cannot observe by itself. The live chapters record what the owner accepted, feed those decisions back through the executable model, and compare the outcome. That distinction tells you where a kernel-checked theorem ends and where an integration test earns its keep. [Run over TCP](live.md)
+
 ## Set up
 
 Install the Lean toolchain manager, Elan, following the [Lean installation guide](https://lean-lang.org/install/). Lake is Lean's build tool. From the project directory it uses the compiler named in `lean-toolchain`. If you need a checkout, run `git clone https://github.com/Roasbeef/rollcall.git` and `cd rollcall` first.

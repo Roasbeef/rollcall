@@ -50,23 +50,23 @@ def apply (m : Model) (action : Action) : Except String Model := do
   | .spawn =>
     let (next, added) := w.spawn 0 true
     requireOk added.isSome "role is occupied"
-    return { m with sim.world := next }
+    return { m with sim := s.withWorld next }
   | .watch gen watcher =>
     let (next, ok) := w.monitor (pid gen) watcher
     requireOk ok "monitor target is retired"
-    return { m with sim.world := next }
+    return { m with sim := s.withWorld next }
   | .batch gen req height deadline =>
     let (next, d) := w.send (pid gen) (.batch req height deadline)
     requireOk (d == .admitted) s!"batch admission {reprStr d}"
-    return { m with sim.world := next }
+    return { m with sim := s.withWorld next }
   | .stop gen =>
     requireOk ((w.inspect (pid gen)).isSome) "stop target is retired"
     let (next, out) := w.stop (pid gen)
-    return { m with sim.world := next, log := m.log ++ out.map observe }
+    return { m with sim := s.withWorld next, log := m.log ++ out.map observe }
   | .crash gen =>
     requireOk ((w.inspect (pid gen)).isSome) "crash target is retired"
     let (next, out) := w.crash (pid gen)
-    return { m with sim.world := next, log := m.log ++ out.map observe }
+    return { m with sim := s.withWorld next, log := m.log ++ out.map observe }
   | .turn =>
     requireOk (!w.ready.isEmpty) "ready queue is empty"
     -- Run one ready turn and keep any worker jobs or timers it created.
@@ -78,7 +78,7 @@ def apply (m : Model) (action : Action) : Except String Model := do
       j.ticket.serial == seq) | throw "ticket is absent"
     -- Snapshot the actor currently bound to the role before releasing the held job.
     let before := (w.lookup 0).bind (view w)
-    let (sim, d) ← s.release (r := 0) ⟨pid gen, seq⟩ (.validated j.job.attempt j.job.height)
+    let (sim, d) ← s.releaseRaw (r := 0) ⟨pid gen, seq⟩ (.validated j.job.attempt j.job.height)
     if (w.lookup 0).map Pid.generation != some gen then
       -- A stale receipt is only half the check. The live peer must keep its own ticket.
       requireOk (d == .stale) "violation: old completion admitted"

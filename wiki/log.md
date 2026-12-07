@@ -23,3 +23,7 @@ Recorded the reservation lifetime and behavior at capacity in [runtime choices](
 ## [2026-12-06] ingest | Learning Lean through a running actor
 
 The [book](../book/index.md) follows one room from a handler expression through a [paused mailbox](../book/mailbox.md) to its [occupancy proof](../book/proofs.md). Later, the [deadline exercise](../book/deadlines.md) runs the same request in two delivery orders. Both exercises appear in compiled Lean examples. The [source register](../raw/README.md) records the technical-writing guide used for the revision.
+
+## [2026-12-07] ingest | Runtime backpressure and recovery
+
+Recorded how an admitted worker returns to a full mailbox, how a refusal becomes a pure actor event, and how retirement signals workers. Linked the executable search and shared-reservation proof to the verification guide. The [architecture](../docs/architecture.md), [native tests](../Tests/Main.lean), and [kernel audit](../Tests/Axioms.lean) track the implementation.

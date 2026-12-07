@@ -46,12 +46,16 @@ inductive Event where
   | batch (request height : Nat) (deadline : Option Nat := none)
   | validated (attempt : Attempt) (height : Nat)
   | timeout (attempt : Attempt)
+  | refused (attempts : List Attempt)
   deriving Repr, DecidableEq, Inhabited
 
 structure Validation where
   attempt : Attempt
   height : Nat
   deriving Repr, Inhabited
+
+/-- The scheduler returns one event containing all validations refused in this turn. -/
+def refusal (_ : Nat) (jobs : List Validation) : Event := .refused (jobs.map (·.attempt))
 
 abbrev protocol : Protocol Nat := ⟨fun _ => State, fun _ => Event, fun _ => Validation⟩
 
@@ -82,6 +86,10 @@ def peers : Program protocol := fun r => Behavior.on (r := r) {} fun e => do
     -- An old timer can also arrive late. Only its own pending attempt may expire.
     if s.pending == some a then set { s with pending := none }
 
+  | .refused attempts =>
+    -- A delayed refusal for an older batch cannot clear the current attempt.
+    if s.pending.any (fun a => attempts.contains a) then set { s with pending := none }
+
 /-!
 ## Inspect what survived a restart
 
@@ -105,9 +113,15 @@ def view (w : World peers) (pid : Pid (0 : Nat)) : Option View := do
 
 def observe : Output protocol → String
   | .dispatched r pid e => s!"dispatch {r}/{pid.generation} {reprStr e}"
+  | .turnRejected r pid e limit => s!"turn rejected {r}/{pid.generation} {reprStr e} command limit={limit}"
   | .job r t j => s!"job {r}/{t.owner.generation}/{t.serial} request={j.attempt.request}"
   | .jobFull r pid j => s!"pool full {r}/{pid.generation} request={j.attempt.request}"
+  | .timerFull r pid key => s!"timer full {r}/{pid.generation} key={key}"
+  | .timerCancelled r pid key status => s!"cancel timer {r}/{pid.generation} key={key} {reprStr status}"
   | .timer r t ms _ => s!"timer {r}/{t.owner.generation}/{t.serial} +{ms}ms"
+  | .checked _ dst d ack => s!"checked {dst.role}/{dst.pid.generation} {reprStr d} feedback={reprStr ack}"
   | .sent addr d => s!"send {addr.role}/{addr.pid.generation} {reprStr d}"
+  | .retired a => s!"retired {a.role}/{a.pid.generation}"
+  | .monitored a b key live => s!"monitor {a.role}/{a.pid.generation} -> {b.role}/{b.pid.generation} key={key} live={live}"
   | .down d => s!"down {d.role}/{d.pid.generation} watcher={d.watcher}"
 end Examples.Peer

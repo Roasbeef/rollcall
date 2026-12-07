@@ -2,6 +2,13 @@ import Examples.Watch
 import Tests.Axioms
 import Tests.Documentation
 import Tests.WorkAdmission
+import Tests.Explorer
+import Tests.Composition
+import Tests.Cancellation
+import Tests.CommandLimit
+import Tests.Supervision
+import Tests.TimerCalls
+import Tests.Delivery
 import Examples.FanIn
 import Examples.WorkerPool
 import Examples.Pipeline
@@ -29,7 +36,7 @@ private def ordering : IO Unit := do
   check ((view m.sim.world ⟨1, 0⟩).any (·.state.pending == some ⟨0, 7⟩)) "B not scheduled"
   let down ← IO.ofExcept (Trace.timeline [.spawn, .watch 0 5, .watch 0 5, .batch 0 7 40 none,
     .batch 0 8 60 none, .crash 0])
-  check (down.log == ["down 0/0 watcher=5"]) "monitor lost to backpressure or notified twice"
+  check (down.log == ["retired 0/0", "down 0/0 watcher=5"]) "monitor lost to backpressure or notified twice"
   let (unchanged, duplicate) := down.sim.world.stop (r := 0) ⟨0, 0⟩
   check (duplicate.isEmpty && (unchanged.lookup 0).isSome) "retired stop unbound B"
   let early := Trace.timeline [.spawn, .batch 0 1 40 (some 3), .turn, .fire 0]
@@ -87,6 +94,7 @@ private def concurrentClients : IO Unit := do
     let some state ← rt.state a | throw (IO.userError "missing actor")
     check (state.nextAttempt == accepted) "accepted sends not all dispatched"
     let initial : World peers := { scope := a.scope, capacity := 4 }
+    rt.flushObservers
     let (replayed, _) ← IO.ofExcept (replayFrames initial (← frames.get))
     check ((replayed.inspect a).any (·.state == state)) "producer admission order did not replay"
   finally rt.close
@@ -169,6 +177,13 @@ private def suite : IO Unit := do
   adapterFailure
   workerPool
   Tests.WorkAdmission.run
+  Tests.Explorer.run
+  Tests.Composition.run
+  Tests.TimerCalls.run
+  Tests.Cancellation.run
+  Tests.CommandLimit.run
+  Tests.Supervision.run
+  Tests.Delivery.check
   check ((← Pipeline.run) == 13) "pipeline lost or duplicated a square"
   discard <| FanIn.run
   IO.println "PASS two-worker fan-in with forced reverse completions"

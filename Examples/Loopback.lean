@@ -87,6 +87,7 @@ def run : IO (List String) := do
     let some final ← rt.read (view · b) | throw (IO.userError "replacement retired")
     check (final.state.cursor == 80 && final.state.commits == 1 && final.tickets.isEmpty)
       "valid completion did not advance exactly once"
+    rt.flushObservers  -- Include all outputs already committed by the owner.
     let actual := (← log.get).toList
     -- The pure driver's release lines describe calls. Compare the shared outputs here.
     let model ← IO.ofExcept (Trace.timeline Trace.reconnect)
