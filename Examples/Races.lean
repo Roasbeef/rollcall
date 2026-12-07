@@ -64,6 +64,27 @@ def deadline : Except String (List String) := do
   return done.log
 
 /-!
+## Deliver the two results in either order
+
+At virtual time 5 the timer is due and the validation job is still held.
+The mailbox has room for both events. Release the validation first, then
+try the same history with the timer first. Only their delivery order changes.
+-/
+
+-- ANCHOR: deadlineCursor
+def deadlineCursor (order : List Action) : Except String Nat := do
+  let start : List Action := [.spawn, .batch 0 7 40 (some 5), .turn, .tick 5]
+  -- Both results are ready. Admit them in the supplied order, then handle both.
+  let m ← timeline (start ++ order ++ [.turn, .turn])
+  let some pid := m.sim.world.lookup 0 | throw "peer is absent"
+  let some cell := m.sim.world.inspect pid | throw "peer retired"
+  return cell.state.cursor
+
+#guard (deadlineCursor [.release 0 0, .fire 0]).toOption == some 40
+#guard (deadlineCursor [.fire 0, .release 0 0]).toOption == some 0
+-- ANCHOR_END: deadlineCursor
+
+/-!
 ## The peer itself is replaced
 
 Here the old result belongs to a retired generation. The scheduler checks

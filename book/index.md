@@ -1,12 +1,14 @@
 # The Roll Call Book
 
-A peer asks a worker to validate a batch of headers. The connection drops. Its supervisor starts a replacement, and the replacement asks for its own validation. Both requests have number 7. A successful reply is waiting. Which peer may advance its cursor?
+A room has one seat left. Two clients both read “one seat available” before either client records a reservation. Both could walk away with a confirmation. Even if both write the same final count, someone has promised a seat twice.
 
-You will build up to that question by writing an actor, sending typed messages between actors, and watching the race happen over a real connection. Then you will change the order of events in a deterministic simulator and use Lean to prove a property that holds across schedules.
+Give the room its own count and have the clients send it requests. The room handles one request at a time. When the second request reaches the handler, the count already includes the first reservation. A program that owns its state and handles messages this way is an **actor**. Our first room counts occupied seats. Later, a second actor gives us somewhere to send a reply.
+
+You can start here if you know how to call a function and run a command in a terminal. The first exercise uses Lean to evaluate one reservation. You will use the same room to inspect a message waiting for a turn and to prove that every turn leaves at most three seats occupied.
 
 ## Set up
 
-Install the Lean toolchain manager, Elan, following the [Lean installation guide](https://lean-lang.org/install/). Clone the project and run these commands from its root. Lake reads the pinned version from `lean-toolchain`. The runtime uses Lean's standard library.
+Install the Lean toolchain manager, Elan, following the [Lean installation guide](https://lean-lang.org/install/). Lake is Lean's build tool. From the project directory it uses the compiler named in `lean-toolchain`. If you need a checkout, run `git clone https://github.com/Roasbeef/rollcall.git` and `cd rollcall` first.
 
 ```sh
 lake env lean --version
@@ -15,15 +17,15 @@ lake exe demo seats
 lake test
 ```
 
-Expect Lean 4.36.0, followed by `occupied 3/3` from the demo. The tests open an ephemeral TCP port on loopback. On a machine with restricted socket access, grant local loopback access to the test process.
+The first command prints the compiler version, currently 4.36.0. The build checks the library and examples. The seats demo then prints `occupied 3/3` after sending four reservations. Where did the fourth one go? You can answer that by watching the room before and after a turn. The tests open an ephemeral TCP port on loopback. On a machine with restricted socket access, grant local loopback access to the test process.
 
 ## Choose a path
 
-If you're learning Lean, start with [Read a turn in Lean](read-lean.md). You'll evaluate a reservation in the editor, watch it pass through a real mailbox, and prove that a fourth reservation cannot overbook the room. You can run every example from the checkout.
+Start by evaluating a reservation in [Read a turn in Lean](read-lean.md). The first chapters use the same room throughout. Each chapter names the file to edit and the result you can check. After the room proof, follow a message to a second actor in the [pipeline](pipeline.md).
 
 If you're building a service, start with [Build a file-scanning worker pool](worker-pool.md). You'll connect a pure collector to blocking filesystem calls, see when it is safe to close the service, and use the same distinction between submission and completion in a [pipeline](pipeline.md).
 
-If you already write concurrent systems, try the [retry and permit examples](coordination.md). Each one pairs a familiar race with a theorem you can deliberately break. Then follow a delayed result through a [supervised restart](reconnect.md) and reproduce it [over TCP](live.md).
+If you already write concurrent systems, try the [retry and permit examples](coordination.md). Each one pairs a familiar race with a theorem you can deliberately break. A network connection adds a harder case. A worker can finish after the actor that requested it has disconnected. Follow that one result through a [supervised restart](reconnect.md), then reproduce the disconnect [on a real socket](live.md).
 
 For the runtime itself, [Actors, threads, and OTP](execution.md) explains which parts execute in parallel. The [guarantee table](guarantees.md) identifies the pure safety theorems, native integration tests, and scheduling measurements.
 

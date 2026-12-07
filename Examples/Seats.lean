@@ -52,6 +52,32 @@ with `#eval` and remove the equality to inspect the resulting count.
 -- ANCHOR_END: predictions
 
 /-!
+## Pause before the room handles its mail
+
+The live runtime picks the next ready actor for you. In a `World`, you can
+stop after a send and inspect the room. Each pair below records occupied
+seats first and waiting messages second. Predict which number changes on
+admission and which changes when you dispatch the message.
+-/
+
+-- ANCHOR: mailboxWalk
+def mailboxWalk : Option (List (Nat × Nat)) := do
+  let empty : World rooms := { capacity := 1 }  -- One waiting message per room.
+  let (opened, address) := empty.spawn 12
+  let room ← address  -- Stop with none if room 12 could not be opened.
+  let (queued, first) := opened.send room .reserve
+  guard (first == .admitted)
+  let before ← queued.inspect room
+  let (busy, second) := queued.send room .reserve
+  guard (second == .full)  -- The first message is still waiting.
+  let (handled, _) := busy.dispatch
+  let after ← handled.inspect room
+  return [(before.state, before.size), (after.state, after.size)]
+
+#guard mailboxWalk == some [(0, 1), (1, 0)]
+-- ANCHOR_END: mailboxWalk
+
+/-!
 ## Explain why the fourth reservation is safe
 
 Read `h : s ≤ 3` as a fact we may assume about the old state. The goal after

@@ -47,6 +47,8 @@ When the collector handles `.scan`, `Turn.request path` records a command. It do
 
 ## Do the blocking work outside the turn
 
+Follow a single path, `lean-toolchain`. The collector receives a scan message, emits a request for that path, and finishes its turn. At that moment its result array is still empty. To get a file size, something has to call the operating system. The service takes that request off the scheduler thread and runs the function named `run` below on a worker thread.
+
 <!-- source: Examples/WorkerPool.lean#service -->
 ```lean
 def startPool (limit : Nat) (onFull : FilePath → BaseIO Unit)
@@ -74,7 +76,9 @@ Offering three files to a pool with two slots
 pool full: RollCall.lean will be retried after this batch
 ```
 
-The first two requests each reserve a slot. The third produces `Output.jobFull` with the collector's PID and the refused path. It allocates no ticket and runs no filesystem call. The required `onFull` callback signals the caller. It runs on the scheduler owner, so keep it short. The caller waits for the admitted results, retries the refused file, and prints all three sizes.
+The first two requests each reserve a slot. The third produces `Output.jobFull` with the collector's PID and the refused path. It allocates no ticket and runs no filesystem call. The service calls its `onFull` callback on the scheduler thread. The callback places the refused path in a channel, a queue that passes values between threads, and returns immediately. The program reading the channel can print the path and wait for the two admitted results. It then sends a new request for the third file.
+
+Waiting inside the service callback would prevent the scheduler from processing the completions that free those slots. Sending a notice lets the scheduler continue while the caller waits.
 
 A slot stays occupied while the job is queued, while its worker runs, and while its result waits to enter a full mailbox. All actors share the same limit. Retiring an actor cannot stop its filesystem call, so its job retains the slot until the worker reports back. A stale result then frees that job's slot.
 
@@ -118,10 +122,12 @@ def scan (paths : List FilePath) (limit := 4) (batchSize := limit)
   finally pool.close  -- Join the workers even if the caller exits with an error.
 ```
 
+For the three-file run, the caller collects exactly three notices in its first batch. One notice carries the refused path. The other two report `finished`. The collector has recorded two results, and the caller has one path in `retry`. In the next batch only that path needs a filesystem lookup. With two admitted jobs of very different durations, the caller waits for the slower one before starting the next batch.
+
 Trace a single file through `scan`. First the runtime admits the batch. The collector submits the file, a worker reads its size, and the service admits a `.finished` reply. Only **dispatching** that reply updates the collector's array. The observer sends a signal at that point. An early signal at job submission would allow the caller to read an empty array and close the service while the lookup was still in progress.
 
-The channel carries one `Notice` for each path in a batch. A `finished` notice needs no payload because the array already holds the result. A `full` notice carries the path so the caller can retry it. The ordinary scanner submits at most four paths at once. In the saturation demo, `batchSize` exceeds `limit` by one. Both use the same collector and admission code. With zero inputs the caller skips the loop and returns an empty array.
+The ordinary scanner submits at most four paths at once. The saturation demo changes only the batch size and the limit. With zero inputs the caller skips the loop and returns an empty array.
 
-**Try it.** Run with one missing path and one existing file. Which part of the program keeps the missing path from preventing the successful result? Find the call to `onError` in the service and follow its return value all the way into the array. Then try `lake exe demo fan-in` for an example that deliberately forces one job to finish before another. [Typed conversations](conversations.md)
+**Try it.** Run with one missing path and one existing file. Which part of the program keeps the missing path from preventing the successful result? Find the call to `onError` in the service and follow its return value all the way into the array. Now consider a caller that retries *after* a job has succeeded because its answer was delayed. For a file lookup that costs an extra read. For a credit to an account it can change the balance twice. [Handle retries and delayed unlocks](coordination.md)
 
 You can read the collector, its service, and the command-line caller together in the [complete Lean source](https://github.com/Roasbeef/rollcall/blob/main/Examples/WorkerPool.lean).

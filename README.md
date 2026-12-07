@@ -79,7 +79,7 @@ Run `lake exe demo watch`. The old address returns `stale`. The new one returns 
 | `backpressure` | Who owns a result when its destination is full? The worker can retry the same ticket. Successful admission consumes it, and an immediate duplicate reports `spent`. |
 | `explore 42 7 64 /tmp/rc.json` followed by `replay /tmp/rc.json` | Can another run reproduce the ordering? Replay reads the recorded inputs, including the target generations, independently of how the generator now selects them. |
 
-Each [worked example](Examples/README.md) explains the code beside the declarations that Lake compiles. If you're learning Lean, start by [evaluating a single turn](book/read-lean.md). The [book](book/SUMMARY.md) goes from that first expression to native TCP and application proofs.
+Each [worked example](Examples/README.md) explains the code beside the declarations that Lake compiles. If you're learning Lean, start by [evaluating a single turn](book/read-lean.md), then [pause with one reservation in the mailbox](book/mailbox.md). The [book](book/SUMMARY.md) follows that room into its first proof before introducing workers, retries, and live connections.
 
 ## Does each actor get a thread?
 

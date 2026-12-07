@@ -1,5 +1,7 @@
 # Actors, threads, and OTP
 
+In the file scanner, a worker could be waiting on a file while the collector handled a message. In the pipeline, the two worker actors took turns. Both programs used the word “worker.” To predict which parts of your own program can run at the same time, start with the thread that calls the handler.
+
 Suppose 2,000 peers are connected and only two have messages waiting. What occupies memory? What occupies a thread? In Roll Call, each peer has a *cell* holding its state, mailbox, and pending tickets. One dedicated thread owns the scheduler for the whole runtime. An idle peer needs a cell and no individual thread.
 
 ## Follow two ready actors
@@ -16,7 +18,7 @@ The scheduler rotates ready actors after one message. If handling A1 takes 50 mi
 
 ## Where OTP fits
 
-Erlang/OTP supplies a vocabulary for processes that exchange messages and recover from failures. Roll Call adopts local process IDs, private actor state, mailboxes, and one-shot monitors. A supervised crash retires one actor and starts a fresh incarnation under the same role. A watch on the old incarnation receives its retirement. The fresh actor starts with the initial state and an empty mailbox.
+OTP stands for Open Telecom Platform, the libraries and design principles used with Erlang. Erlang/OTP supplies a vocabulary for processes that exchange messages and recover from failures. Roll Call adopts local process IDs, private actor state, mailboxes, and one-shot monitors. A supervised crash retires one actor and starts a fresh incarnation under the same role. A watch on the old incarnation receives its retirement. The fresh actor starts with the initial state and an empty mailbox.
 
 The restart policy is a flag on a cell. The current API has no supervisor trees, restart-intensity limits, process links with exit propagation, selective receive, or cross-node messaging. For request/reply, `Turn.ask` puts the sender's PID in a typed message. The sender finishes its turn and handles the answer as another event.
 
@@ -24,7 +26,9 @@ The restart policy is a flag on a cell. The current API has no supervisor trees,
 
 On the Erlang virtual machine (BEAM), a process consumes a budget measured in *reductions*. That accounting gives the VM opportunities to suspend a process and run another, including during a long computation. Roll Call's scheduler counts **one complete message handler** as its turn. It has no reduction counter, saved mid-handler continuation, or mid-handler preemption.
 
-Within one runtime the mapping is **many actors to one owner thread**. In an M:N actor scheduler, M actors could run across N scheduler threads. Here, starting four adapter workers adds four dedicated threads for external jobs. All actor turns still commit on the one owner. Starting a second runtime gives it a separate owner and a separate PID scope.
+Return to A1 in the table above. If the operating system pauses the owner halfway through A1, the room's next state has yet to commit. When the owner resumes, A1 finishes before B1 can begin. If A1 instead records its progress and sends itself another message, that send creates a place where the owner can run B1 between the two pieces of work.
+
+Within one runtime the mapping is **many actors to one owner thread**. In an M:N actor scheduler, M actors could run across N scheduler threads. Starting four adapter workers adds four dedicated threads for external jobs. All actor turns still commit on the one owner. Starting a second runtime gives it a separate owner and a separate PID scope.
 
 ## Choose where code runs
 

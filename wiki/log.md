@@ -19,3 +19,7 @@ Documented the single owner, message-sized turns, dedicated adapter workers, and
 ## [2026-12-06] query | Service-wide bounded work admission
 
 Recorded the reservation lifetime and behavior at capacity in [runtime choices](runtime.md). The [scheduler proof](../RollCall/Proofs.lean) bounds outstanding jobs across a history. The [file pool](../book/worker-pool.md) shows refusal and retry, and the [runtime tests](../Tests/WorkAdmission.lean) cover a saturated restart and shutdown.
+
+## [2026-12-06] ingest | Learning Lean through a running actor
+
+The [book](../book/index.md) follows one room from a handler expression through a [paused mailbox](../book/mailbox.md) to its [occupancy proof](../book/proofs.md). Later, the [deadline exercise](../book/deadlines.md) runs the same request in two delivery orders. Both exercises appear in compiled Lean examples. The [source register](../raw/README.md) records the technical-writing guide used for the revision.
